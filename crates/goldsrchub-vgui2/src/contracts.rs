@@ -100,6 +100,7 @@ pub struct VguiFontResources {
 pub struct VguiConsoleBridge {
     pub open: bool,
     pub submit_requested: bool,
+    pub pending_close: bool,
 }
 
 /// Bridge resource synchronizing Buy Menu state between `goldsrchub-app` combat and `goldsrchub-vgui2`.

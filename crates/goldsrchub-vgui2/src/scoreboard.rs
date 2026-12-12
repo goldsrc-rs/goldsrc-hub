@@ -296,6 +296,8 @@ pub fn update_scoreboard_system(
     schemes: Res<VguiSchemes>,
     loc: Res<VguiLocalization>,
     conn_state: Res<ConnectionState>,
+    focus: Res<crate::contracts::UiFocusState>,
+    menu_state: Res<crate::game_menu::VguiGameMenuState>,
     match_vm: Res<VguiMatchViewModel>,
     windows: Query<&Window, With<PrimaryWindow>>,
     mut root_q: Query<
@@ -339,7 +341,10 @@ pub fn update_scoreboard_system(
         ),
     >,
 ) {
-    let show = *conn_state == ConnectionState::Connected && keyboard.pressed(KeyCode::Tab);
+    let show = *conn_state == ConnectionState::Connected
+        && keyboard.pressed(KeyCode::Tab)
+        && !focus.any_blocking_ui()
+        && !menu_state.open;
     let (sw, sh) = windows
         .get_single()
         .map_or((1024.0, 768.0), |w| (w.width(), w.height()));

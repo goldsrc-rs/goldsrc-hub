@@ -1,20 +1,52 @@
-//! VGUI2 OptionsDialog (Keyboard, Mouse, Audio, Video, Multiplayer tabs).
+//! VGUI2 OptionsDialog ("Настройки").
 
 use bevy::prelude::*;
 
+use super::widgets::{
+    CheckStateKey, SelectableRowKind, SliderKey, TabGroup, TextFieldKey, TrackerColors,
+    VguiSelectableRow, VguiTabPane, spawn_check_button, spawn_combo_box_row, spawn_scrollbar_track,
+    spawn_slider_row, spawn_tab_strip, spawn_text_entry_row,
+};
 use super::{DialogButtonAction, VguiDialogsModel, spawn_dialog_button, spawn_vgui_dialog_shell};
-use crate::VguiWindowKind;
-use crate::contracts::{LiveCvarView, VguiDialogState};
+use crate::contracts::{BindChangeEvent, LiveCvarView, VguiDialogState};
 use crate::scheme::VguiSchemes;
+use crate::{VguiWindowKind, spawn_vgui_bevel_borders};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum OptionsTab {
+    Multiplayer,
     #[default]
     Keyboard,
     Mouse,
     Audio,
     Video,
-    Multiplayer,
+    Voice,
+}
+
+impl OptionsTab {
+    #[must_use]
+    pub const fn from_index(idx: usize) -> Self {
+        match idx {
+            0 => Self::Multiplayer,
+            2 => Self::Mouse,
+            3 => Self::Audio,
+            4 => Self::Video,
+            5 => Self::Voice,
+            _ => Self::Keyboard,
+        }
+    }
+
+    #[must_use]
+    pub const fn to_index(self) -> usize {
+        match self {
+            Self::Multiplayer => 0,
+            Self::Keyboard => 1,
+            Self::Mouse => 2,
+            Self::Audio => 3,
+            Self::Video => 4,
+            Self::Voice => 5,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -27,93 +59,100 @@ pub struct KeyBindRowState {
 
 #[derive(Component)]
 pub struct VguiOptionsDialogRoot;
+
+#[derive(Component, Debug, Clone, Copy)]
+pub struct VguiKeyBindCell {
+    pub row_idx: usize,
+    pub is_key_col: bool,
+}
+
 #[derive(Component)]
-pub struct VguiOptionsBodyText;
+pub struct VguiKeyBindCaptureHint;
 
 pub(super) fn default_cs16_bind_rows() -> Vec<KeyBindRowState> {
     vec![
         KeyBindRowState {
             context: "in_game".into(),
             action: "+forward".into(),
-            label: "Move Forward",
+            label: "Вперед",
             trigger: "W".into(),
         },
         KeyBindRowState {
             context: "in_game".into(),
             action: "+back".into(),
-            label: "Move Backward",
+            label: "Назад",
             trigger: "S".into(),
         },
         KeyBindRowState {
             context: "in_game".into(),
             action: "+moveleft".into(),
-            label: "Strafe Left",
+            label: "Шаг влево",
             trigger: "A".into(),
         },
         KeyBindRowState {
             context: "in_game".into(),
             action: "+moveright".into(),
-            label: "Strafe Right",
+            label: "Шаг вправо",
             trigger: "D".into(),
         },
         KeyBindRowState {
             context: "in_game".into(),
             action: "+jump".into(),
-            label: "Jump",
+            label: "Прыжок",
             trigger: "Space".into(),
         },
         KeyBindRowState {
             context: "in_game".into(),
             action: "+duck".into(),
-            label: "Duck",
+            label: "Присесть",
             trigger: "ControlLeft".into(),
         },
         KeyBindRowState {
             context: "in_game".into(),
             action: "+attack".into(),
-            label: "Primary Fire",
+            label: "Основной огонь",
             trigger: "Mouse1".into(),
         },
         KeyBindRowState {
             context: "in_game".into(),
             action: "+attack2".into(),
-            label: "Secondary Fire",
+            label: "Доп. огонь / Зум",
             trigger: "Mouse2".into(),
         },
         KeyBindRowState {
             context: "in_game".into(),
             action: "+reload".into(),
-            label: "Reload",
+            label: "Перезарядка",
             trigger: "R".into(),
         },
         KeyBindRowState {
             context: "in_game".into(),
             action: "+use".into(),
-            label: "Use Item",
+            label: "Использовать",
             trigger: "E".into(),
         },
         KeyBindRowState {
             context: "in_game".into(),
             action: "drop".into(),
-            label: "Drop Weapon",
+            label: "Выбросить оружие",
             trigger: "G".into(),
         },
         KeyBindRowState {
             context: "in_game".into(),
             action: "buy".into(),
-            label: "Buy Menu",
+            label: "Меню покупок",
             trigger: "B".into(),
         },
         KeyBindRowState {
             context: "in_game".into(),
             action: "chooseteam".into(),
-            label: "Choose Team",
+            label: "Выбор команды",
             trigger: "M".into(),
         },
         KeyBindRowState {
             context: "in_game".into(),
             action: "+showscores".into(),
-            label: "Scoreboard",
+            label: "Таблица счета",
             trigger: "Tab".into(),
         },
     ]
@@ -124,84 +163,427 @@ pub(super) fn spawn_options_dialog(
     commands: &mut Commands,
     schemes: &VguiSchemes,
     font: Handle<Font>,
-    text_col: Color,
 ) {
+    let c = TrackerColors::from_schemes(schemes);
     let (opt_root, opt_body) = spawn_vgui_dialog_shell(
         commands,
         schemes,
         font.clone(),
         VguiWindowKind::Options,
-        "Options",
+        "Настройки",
         Vec2::new(140.0, 90.0),
-        Vec2::new(520.0, 400.0),
-        Vec2::new(400.0, 300.0),
+        Vec2::new(560.0, 430.0),
+        Vec2::new(560.0, 430.0),
         94,
+        false,
     );
     commands.entity(opt_root).insert(VguiOptionsDialogRoot);
-    commands.entity(opt_body).with_children(|body| {
-        body.spawn(Node {
-            flex_direction: FlexDirection::Row,
-            column_gap: Val::Px(4.0),
-            ..default()
-        })
-        .with_children(|tabs| {
-            spawn_dialog_button(
-                tabs,
-                schemes,
-                font.clone(),
-                "Keyboard",
-                DialogButtonAction::SelectOptionsTab(OptionsTab::Keyboard),
-            );
-            spawn_dialog_button(
-                tabs,
-                schemes,
-                font.clone(),
-                "Mouse",
-                DialogButtonAction::SelectOptionsTab(OptionsTab::Mouse),
-            );
-            spawn_dialog_button(
-                tabs,
-                schemes,
-                font.clone(),
-                "Audio",
-                DialogButtonAction::SelectOptionsTab(OptionsTab::Audio),
-            );
-            spawn_dialog_button(
-                tabs,
-                schemes,
-                font.clone(),
-                "Video",
-                DialogButtonAction::SelectOptionsTab(OptionsTab::Video),
-            );
-            spawn_dialog_button(
-                tabs,
-                schemes,
-                font.clone(),
-                "Multiplayer",
-                DialogButtonAction::SelectOptionsTab(OptionsTab::Multiplayer),
-            );
-        });
 
+    let bind_count = default_cs16_bind_rows().len();
+
+    commands.entity(opt_body).with_children(|body| {
+        spawn_tab_strip(
+            body,
+            &c,
+            &font,
+            TabGroup::Options,
+            &[
+                "Мультиплеер",
+                "Клавиатура",
+                "Мышь",
+                "Звук",
+                "Видео",
+                "Голос",
+            ],
+        );
+
+        // PropertySheet container
         body.spawn((
-            VguiOptionsBodyText,
-            Text::new(""),
-            TextFont {
-                font: font.clone(),
-                font_size: 12.0,
-                font_smoothing: bevy::text::FontSmoothing::None,
-            },
-            TextColor(text_col),
             Node {
+                width: Val::Percent(100.0),
                 flex_grow: 1.0,
+                flex_direction: FlexDirection::Column,
+                padding: UiRect::all(Val::Px(12.0)),
                 ..default()
             },
-        ));
+            BackgroundColor(c.ctrl_bg),
+        ))
+        .with_children(|sheet| {
+            spawn_vgui_bevel_borders(sheet, c.bright, c.dark);
 
+            // Tab 0: Мультиплеер
+            sheet
+                .spawn((
+                    VguiTabPane {
+                        group: TabGroup::Options,
+                        index: 0,
+                    },
+                    Node {
+                        width: Val::Percent(100.0),
+                        flex_direction: FlexDirection::Column,
+                        row_gap: Val::Px(12.0),
+                        ..default()
+                    },
+                ))
+                .with_children(|tab| {
+                    spawn_text_entry_row(
+                        tab,
+                        &c,
+                        &font,
+                        "Имя игрока",
+                        TextFieldKey::OptionsPlayerName,
+                        true,
+                        220.0,
+                    );
+                    spawn_combo_box_row(
+                        tab,
+                        &c,
+                        &font,
+                        "Размер прицела",
+                        TextFieldKey::ComboCrosshairSize,
+                        DialogButtonAction::CycleCrosshairSize,
+                        220.0,
+                    );
+                    spawn_check_button(
+                        tab,
+                        &c,
+                        &font,
+                        "Прозрачный прицел",
+                        CheckStateKey::CrosshairTranslucent,
+                        DialogButtonAction::ToggleCrosshairTranslucent,
+                    );
+                    spawn_check_button(
+                        tab,
+                        &c,
+                        &font,
+                        "Оружие в правой руке",
+                        CheckStateKey::RightHand,
+                        DialogButtonAction::ToggleRightHand,
+                    );
+                });
+
+            // Tab 1: Клавиатура (2-column selectable keybind list)
+            sheet
+                .spawn((
+                    VguiTabPane {
+                        group: TabGroup::Options,
+                        index: 1,
+                    },
+                    Node {
+                        width: Val::Percent(100.0),
+                        flex_grow: 1.0,
+                        flex_direction: FlexDirection::Column,
+                        row_gap: Val::Px(8.0),
+                        ..default()
+                    },
+                ))
+                .with_children(|tab| {
+                    tab.spawn((
+                        Node {
+                            width: Val::Percent(100.0),
+                            flex_grow: 1.0,
+                            flex_direction: FlexDirection::Row,
+                            ..default()
+                        },
+                        BackgroundColor(c.list_bg),
+                    ))
+                    .with_children(|list_wrap| {
+                        spawn_vgui_bevel_borders(list_wrap, c.dark, c.bright);
+
+                        list_wrap
+                            .spawn(Node {
+                                flex_grow: 1.0,
+                                height: Val::Percent(100.0),
+                                flex_direction: FlexDirection::Column,
+                                overflow: Overflow::clip_y(),
+                                ..default()
+                            })
+                            .with_children(|table| {
+                                // Header row
+                                table
+                                    .spawn((
+                                        Node {
+                                            width: Val::Percent(100.0),
+                                            height: Val::Px(22.0),
+                                            flex_direction: FlexDirection::Row,
+                                            ..default()
+                                        },
+                                        BackgroundColor(c.ctrl_bg),
+                                    ))
+                                    .with_children(|hdr| {
+                                        for (label, pct) in [("Действие", 65.0), ("Клавиша", 35.0)]
+                                        {
+                                            hdr.spawn((
+                                                Node {
+                                                    width: Val::Percent(pct),
+                                                    height: Val::Percent(100.0),
+                                                    padding: UiRect::horizontal(Val::Px(6.0)),
+                                                    align_items: AlignItems::Center,
+                                                    ..default()
+                                                },
+                                                BackgroundColor(c.ctrl_bg),
+                                            ))
+                                            .with_children(|cell| {
+                                                spawn_vgui_bevel_borders(cell, c.bright, c.dark);
+                                                cell.spawn((
+                                                    Text::new(label),
+                                                    TextFont {
+                                                        font: font.clone(),
+                                                        font_size: 11.0,
+                                                        font_smoothing:
+                                                            bevy::text::FontSmoothing::None,
+                                                    },
+                                                    TextColor(c.text),
+                                                ));
+                                            });
+                                        }
+                                    });
+
+                                for row_idx in 0..bind_count {
+                                    table
+                                        .spawn((
+                                            VguiSelectableRow {
+                                                kind: SelectableRowKind::KeyBind,
+                                                index: row_idx,
+                                            },
+                                            Button,
+                                            Node {
+                                                width: Val::Percent(100.0),
+                                                height: Val::Px(19.0),
+                                                flex_direction: FlexDirection::Row,
+                                                align_items: AlignItems::Center,
+                                                ..default()
+                                            },
+                                            BackgroundColor(Color::NONE),
+                                        ))
+                                        .with_children(|row| {
+                                            for (is_key_col, pct) in [(false, 65.0), (true, 35.0)] {
+                                                row.spawn(Node {
+                                                    width: Val::Percent(pct),
+                                                    height: Val::Percent(100.0),
+                                                    padding: UiRect::horizontal(Val::Px(6.0)),
+                                                    align_items: AlignItems::Center,
+                                                    ..default()
+                                                })
+                                                .with_children(|cell| {
+                                                    cell.spawn((
+                                                        VguiKeyBindCell {
+                                                            row_idx,
+                                                            is_key_col,
+                                                        },
+                                                        Text::new(""),
+                                                        TextFont {
+                                                            font: font.clone(),
+                                                            font_size: 11.0,
+                                                            font_smoothing:
+                                                                bevy::text::FontSmoothing::None,
+                                                        },
+                                                        TextColor(c.text),
+                                                    ));
+                                                });
+                                            }
+                                        });
+                                }
+                            });
+
+                        spawn_scrollbar_track(list_wrap, &c);
+                    });
+
+                    tab.spawn(Node {
+                        width: Val::Percent(100.0),
+                        flex_direction: FlexDirection::Row,
+                        justify_content: JustifyContent::SpaceBetween,
+                        align_items: AlignItems::Center,
+                        ..default()
+                    })
+                    .with_children(|row| {
+                        row.spawn((
+                            VguiKeyBindCaptureHint,
+                            Text::new(""),
+                            TextFont {
+                                font: font.clone(),
+                                font_size: 11.0,
+                                font_smoothing: bevy::text::FontSmoothing::None,
+                            },
+                            TextColor(c.gold),
+                        ));
+                        row.spawn(Node {
+                            flex_direction: FlexDirection::Row,
+                            column_gap: Val::Px(6.0),
+                            ..default()
+                        })
+                        .with_children(|btns| {
+                            spawn_dialog_button(
+                                btns,
+                                schemes,
+                                font.clone(),
+                                "Изменить клавишу",
+                                DialogButtonAction::RebindSelectedAction,
+                            );
+                            spawn_dialog_button(
+                                btns,
+                                schemes,
+                                font.clone(),
+                                "Очистить",
+                                DialogButtonAction::ClearSelectedBind,
+                            );
+                        });
+                    });
+                });
+
+            // Tab 2: Мышь
+            sheet
+                .spawn((
+                    VguiTabPane {
+                        group: TabGroup::Options,
+                        index: 2,
+                    },
+                    Node {
+                        width: Val::Percent(100.0),
+                        flex_direction: FlexDirection::Column,
+                        row_gap: Val::Px(12.0),
+                        ..default()
+                    },
+                ))
+                .with_children(|tab| {
+                    spawn_slider_row(
+                        tab,
+                        &c,
+                        &font,
+                        "Чувствительность мыши",
+                        SliderKey::Sensitivity,
+                        0.2,
+                        20.0,
+                    );
+                    spawn_check_button(
+                        tab,
+                        &c,
+                        &font,
+                        "Прямой ввод мыши (Raw Input)",
+                        CheckStateKey::RawInput,
+                        DialogButtonAction::ToggleRawInput,
+                    );
+                    spawn_check_button(
+                        tab,
+                        &c,
+                        &font,
+                        "Фильтрация мыши (m_filter)",
+                        CheckStateKey::MouseFilter,
+                        DialogButtonAction::ToggleMouseFilter,
+                    );
+                });
+
+            // Tab 3: Звук
+            sheet
+                .spawn((
+                    VguiTabPane {
+                        group: TabGroup::Options,
+                        index: 3,
+                    },
+                    Node {
+                        width: Val::Percent(100.0),
+                        flex_direction: FlexDirection::Column,
+                        row_gap: Val::Px(14.0),
+                        ..default()
+                    },
+                ))
+                .with_children(|tab| {
+                    spawn_slider_row(
+                        tab,
+                        &c,
+                        &font,
+                        "Громкость эффектов",
+                        SliderKey::Volume,
+                        0.0,
+                        1.0,
+                    );
+                    spawn_slider_row(
+                        tab,
+                        &c,
+                        &font,
+                        "Громкость музыки MP3",
+                        SliderKey::MusicVolume,
+                        0.0,
+                        1.0,
+                    );
+                });
+
+            // Tab 4: Видео
+            sheet
+                .spawn((
+                    VguiTabPane {
+                        group: TabGroup::Options,
+                        index: 4,
+                    },
+                    Node {
+                        width: Val::Percent(100.0),
+                        flex_direction: FlexDirection::Column,
+                        row_gap: Val::Px(12.0),
+                        ..default()
+                    },
+                ))
+                .with_children(|tab| {
+                    spawn_combo_box_row(
+                        tab,
+                        &c,
+                        &font,
+                        "Разрешение",
+                        TextFieldKey::ComboResolution,
+                        DialogButtonAction::CycleResolution,
+                        200.0,
+                    );
+                    spawn_check_button(
+                        tab,
+                        &c,
+                        &font,
+                        "Полноэкранный режим",
+                        CheckStateKey::Fullscreen,
+                        DialogButtonAction::ToggleFullscreen,
+                    );
+                    spawn_slider_row(tab, &c, &font, "Гамма", SliderKey::Gamma, 0.5, 3.0);
+                });
+
+            // Tab 5: Голос
+            sheet
+                .spawn((
+                    VguiTabPane {
+                        group: TabGroup::Options,
+                        index: 5,
+                    },
+                    Node {
+                        width: Val::Percent(100.0),
+                        flex_direction: FlexDirection::Column,
+                        row_gap: Val::Px(12.0),
+                        ..default()
+                    },
+                ))
+                .with_children(|tab| {
+                    spawn_check_button(
+                        tab,
+                        &c,
+                        &font,
+                        "Включить голосовой чат",
+                        CheckStateKey::VoiceEnable,
+                        DialogButtonAction::ToggleVoiceEnable,
+                    );
+                    spawn_slider_row(
+                        tab,
+                        &c,
+                        &font,
+                        "Громкость приема",
+                        SliderKey::VoiceReceive,
+                        0.0,
+                        1.0,
+                    );
+                });
+        });
+
+        // Bottom-right OK, Отмена, Применить
         body.spawn(Node {
+            width: Val::Percent(100.0),
             flex_direction: FlexDirection::Row,
-            flex_wrap: FlexWrap::Wrap,
-            column_gap: Val::Px(4.0),
-            row_gap: Val::Px(4.0),
+            justify_content: JustifyContent::FlexEnd,
+            column_gap: Val::Px(6.0),
             ..default()
         })
         .with_children(|row| {
@@ -209,116 +591,25 @@ pub(super) fn spawn_options_dialog(
                 row,
                 schemes,
                 font.clone(),
-                "Rebind...",
-                DialogButtonAction::RebindNextAction,
-            );
-            spawn_dialog_button(
-                row,
-                schemes,
-                font.clone(),
-                "Sens -",
-                DialogButtonAction::SensitivityDelta(-0.5),
-            );
-            spawn_dialog_button(
-                row,
-                schemes,
-                font.clone(),
-                "Sens +",
-                DialogButtonAction::SensitivityDelta(0.5),
-            );
-            spawn_dialog_button(
-                row,
-                schemes,
-                font.clone(),
-                "RawInput",
-                DialogButtonAction::ToggleRawInput,
-            );
-            spawn_dialog_button(
-                row,
-                schemes,
-                font.clone(),
-                "Vol -",
-                DialogButtonAction::VolumeDelta(-0.1),
-            );
-            spawn_dialog_button(
-                row,
-                schemes,
-                font.clone(),
-                "Vol +",
-                DialogButtonAction::VolumeDelta(0.1),
-            );
-            spawn_dialog_button(
-                row,
-                schemes,
-                font.clone(),
-                "Res",
-                DialogButtonAction::CycleResolution,
-            );
-            spawn_dialog_button(
-                row,
-                schemes,
-                font.clone(),
-                "Fullscreen",
-                DialogButtonAction::ToggleFullscreen,
-            );
-            spawn_dialog_button(
-                row,
-                schemes,
-                font.clone(),
-                "RightHand",
-                DialogButtonAction::ToggleRightHand,
-            );
-            spawn_dialog_button(
-                row,
-                schemes,
-                font.clone(),
                 "OK",
                 DialogButtonAction::CloseOptions,
             );
+            spawn_dialog_button(
+                row,
+                schemes,
+                font.clone(),
+                "Отмена",
+                DialogButtonAction::CloseOptions,
+            );
+            spawn_dialog_button(
+                row,
+                schemes,
+                font,
+                "Применить",
+                DialogButtonAction::ApplyOptions,
+            );
         });
     });
-}
-
-pub(super) fn format_options_body(model: &VguiDialogsModel, cvars: &LiveCvarView) -> String {
-    match model.options_tab {
-        OptionsTab::Keyboard => {
-            let mut lines = vec![if model.capturing_bind_idx.is_some() {
-                "[Press any key to rebind, Esc to cancel]".to_string()
-            } else {
-                "Action                      Key".to_string()
-            }];
-            for r in &model.key_binds {
-                lines.push(format!("{:<26} [{}]", r.label, r.trigger));
-            }
-            lines.join("\n")
-        }
-        OptionsTab::Mouse => format!(
-            "Mouse Sensitivity: {:.1}\nRaw Input (m_rawinput): {}\nMouse Filter (m_filter): {}",
-            cvars.sensitivity, cvars.m_rawinput, cvars.m_filter
-        ),
-        OptionsTab::Audio => format!(
-            "Sound Effects Volume: {:.0}%\nMP3 / Music Volume: {:.0}%",
-            cvars.volume * 100.0,
-            cvars.mp3volume * 100.0
-        ),
-        OptionsTab::Video => format!(
-            "Resolution: {}x{}\nDisplay Mode: {}\nGamma: {:.2}",
-            cvars.width,
-            cvars.height,
-            if cvars.fullscreen {
-                "Fullscreen"
-            } else {
-                "Windowed"
-            },
-            cvars.gamma
-        ),
-        OptionsTab::Multiplayer => format!(
-            "Weapon Hand (cl_righthand): {}\nCrosshair Size: {}\nTranslucent Crosshair: {}",
-            if cvars.cl_righthand { "Right" } else { "Left" },
-            cvars.cl_crosshair_size,
-            cvars.cl_crosshair_translucent
-        ),
-    }
 }
 
 pub(super) fn handle_options_action(
@@ -326,15 +617,23 @@ pub(super) fn handle_options_action(
     model: &mut VguiDialogsModel,
     cvars: &mut LiveCvarView,
     dialogs: &mut VguiDialogState,
+    bind_events: &mut EventWriter<BindChangeEvent>,
 ) -> Option<DialogButtonAction> {
     match action {
         DialogButtonAction::SelectOptionsTab(tab) => model.options_tab = tab,
-        DialogButtonAction::RebindNextAction => {
+        DialogButtonAction::RebindSelectedAction => {
             model.options_tab = OptionsTab::Keyboard;
-            model.capturing_bind_idx = Some(0);
+            model.capturing_bind_idx = Some(model.selected_bind_idx);
         }
-        DialogButtonAction::SensitivityDelta(d) => {
-            cvars.sensitivity = (cvars.sensitivity + d).clamp(0.2, 20.0);
+        DialogButtonAction::ClearSelectedBind => {
+            if let Some(row) = model.key_binds.get_mut(model.selected_bind_idx) {
+                row.trigger.clear();
+                bind_events.send(BindChangeEvent {
+                    context: row.context.clone(),
+                    action: row.action.clone(),
+                    trigger: String::new(),
+                });
+            }
         }
         DialogButtonAction::ToggleRawInput => cvars.m_rawinput = !cvars.m_rawinput,
         DialogButtonAction::ToggleMouseFilter => cvars.m_filter = !cvars.m_filter,
@@ -347,11 +646,6 @@ pub(super) fn handle_options_action(
             };
         }
         DialogButtonAction::ToggleFullscreen => cvars.fullscreen = !cvars.fullscreen,
-        DialogButtonAction::GammaDelta(d) => cvars.gamma = (cvars.gamma + d).clamp(0.5, 3.0),
-        DialogButtonAction::VolumeDelta(d) => cvars.volume = (cvars.volume + d).clamp(0.0, 1.0),
-        DialogButtonAction::MusicVolumeDelta(d) => {
-            cvars.mp3volume = (cvars.mp3volume + d).clamp(0.0, 1.0);
-        }
         DialogButtonAction::ToggleRightHand => cvars.cl_righthand = !cvars.cl_righthand,
         DialogButtonAction::CycleCrosshairSize => {
             cvars.cl_crosshair_size = match cvars.cl_crosshair_size.as_str() {
@@ -364,6 +658,8 @@ pub(super) fn handle_options_action(
         DialogButtonAction::ToggleCrosshairTranslucent => {
             cvars.cl_crosshair_translucent = !cvars.cl_crosshair_translucent;
         }
+        DialogButtonAction::ToggleVoiceEnable => model.voice_enabled = !model.voice_enabled,
+        DialogButtonAction::ApplyOptions => {}
         DialogButtonAction::CloseOptions => dialogs.options_open = false,
         other => return Some(other),
     }

@@ -39,6 +39,13 @@ impl Plugin for Vgui2Plugin {
         if let Some(sp) = app.world().get_resource::<GameSearchPaths>().cloned() {
             app.insert_resource(VguiSearchPaths(sp.dirs));
         }
+        if let Some(hf) = app.world().get_resource::<HudFontResources>().cloned() {
+            app.insert_resource(VguiFontResources {
+                regular: hf.ui_font,
+                bold: hf.engine_font,
+                mono: hf.console_font,
+            });
+        }
         app.init_resource::<BuyMenuState>();
         app.add_event::<RoundResetEvent>();
         app.add_plugins(CoreVgui2Plugin);
@@ -115,6 +122,7 @@ fn wire_hud_console_vgui_tags_system(
             VguiWindowKind::Console,
             VguiDraggableWindow {
                 min_size: Vec2::new(260.0, 180.0),
+                resizable: true,
                 ..default()
             },
         ));
@@ -161,7 +169,9 @@ fn sync_console_to_vgui_system(
     loc: Res<VguiLocalization>,
     mut title_q: Query<&mut Text, With<HudConsoleTitleText>>,
 ) {
-    if let Some(c) = console_opt {
+    if let Some(c) = console_opt
+        && bridge.open != c.open
+    {
         bridge.open = c.open;
     }
     let console_title = loc.resolve("#GameUI_Console");
@@ -173,15 +183,17 @@ fn sync_console_to_vgui_system(
 }
 
 fn sync_vgui_to_console_system(
-    bridge: Res<VguiConsoleBridge>,
+    mut bridge: ResMut<VguiConsoleBridge>,
     mut console_opt: Option<ResMut<ConsoleOverlayState>>,
 ) {
     if let Some(ref mut c) = console_opt {
-        if bridge.is_changed() && c.open != bridge.open {
-            c.open = bridge.open;
+        if bridge.pending_close {
+            c.open = false;
+            bridge.pending_close = false;
         }
         if bridge.submit_requested {
             c.submit_requested = true;
+            bridge.submit_requested = false;
         }
     }
 }
@@ -380,5 +392,51 @@ fn play_vgui_audio_events_system(
         if let Some(h) = bank.get_or_load_sound(&ev.sound_path, &sp.dirs, sources) {
             commands.spawn((AudioPlayer::new(h), PlaybackSettings::DESPAWN));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_console_stays_open_when_toggled_while_disconnected() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        app.init_resource::<ButtonInput<KeyCode>>();
+        app.init_resource::<ButtonInput<MouseButton>>();
+        app.init_resource::<Assets<Image>>();
+        app.init_resource::<ConsoleOverlayState>();
+        app.add_event::<HudBuyRequestEvent>();
+        app.add_plugins(Vgui2Plugin);
+
+        // Frame 1: initial sync (Disconnected, console closed)
+        app.update();
+        assert!(!app.world().resource::<ConsoleOverlayState>().open);
+
+        // Simulate pressing `~` in Update: ConsoleOverlayState.open = true
+        app.world_mut().resource_mut::<ConsoleOverlayState>().open = true;
+        // Run PostUpdate sync_vgui_to_console_system + next PreUpdate sync_console_to_vgui_system
+        app.update();
+        assert!(
+            app.world().resource::<ConsoleOverlayState>().open,
+            "Console must remain open after toggling while Disconnected"
+        );
+        assert!(
+            app.world().resource::<VguiConsoleBridge>().open,
+            "VguiConsoleBridge.open must sync to true"
+        );
+
+        // Now simulate VGUI2 close button setting pending_close = true
+        {
+            let mut bridge = app.world_mut().resource_mut::<VguiConsoleBridge>();
+            bridge.open = false;
+            bridge.pending_close = true;
+        }
+        app.update();
+        assert!(
+            !app.world().resource::<ConsoleOverlayState>().open,
+            "Console must close when VGUI2 sets pending_close"
+        );
     }
 }

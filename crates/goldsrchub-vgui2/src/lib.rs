@@ -61,6 +61,7 @@ pub struct VguiDraggableWindow {
     pub resize_start_cursor: Vec2,
     pub resize_start_rect: Vec4, // (left, top, width, height)
     pub min_size: Vec2,
+    pub resizable: bool,
 }
 
 #[derive(Component, Debug, Clone, Copy)]
@@ -196,21 +197,31 @@ impl Plugin for Vgui2Plugin {
                 )
                     .chain(),
             )
-            .add_systems(PostStartup, bind_vgui_tga_icons_system)
+            .add_systems(
+                PostStartup,
+                (bind_vgui_tga_icons_system, sync_vgui_text_fonts_system),
+            )
             .add_systems(
                 Update,
                 (
+                    reload_vgui2_on_search_paths_system,
+                    sync_vgui_text_fonts_system,
+                    sync_vgui_loc_labels_system.after(reload_vgui2_on_search_paths_system),
                     bind_vgui_tga_icons_system,
                     game_menu::update_game_menu_system,
                     dialogs::update_vgui_dialogs_system,
-                    scoreboard::update_scoreboard_system,
+                    dialogs::sync_vgui_dialog_widgets_system
+                        .after(dialogs::update_vgui_dialogs_system),
                     ingame_menus::update_ingame_menus_system,
                     ingame_menus::update_ingame_info_panel_system
                         .after(ingame_menus::update_ingame_menus_system),
                     vgui_window_drag_and_resize_system,
                     vgui_close_button_system,
                     vgui_console_submit_button_system,
-                    sync_ui_focus_state_system,
+                    sync_ui_focus_state_system
+                        .after(game_menu::update_game_menu_system)
+                        .after(dialogs::update_vgui_dialogs_system),
+                    scoreboard::update_scoreboard_system.after(sync_ui_focus_state_system),
                 ),
             );
     }
@@ -337,6 +348,56 @@ pub fn bind_vgui_tga_icons_system(
     }
 }
 
+fn sync_vgui_text_fonts_system(
+    fonts: Res<VguiFontResources>,
+    mut text_fonts: Query<&mut TextFont>,
+) {
+    if fonts.regular == Handle::default() {
+        return;
+    }
+    for mut tf in &mut text_fonts {
+        if tf.font == Handle::default() {
+            tf.font = fonts.regular.clone();
+        }
+    }
+}
+
+fn reload_vgui2_on_search_paths_system(
+    search_paths: Res<VguiSearchPaths>,
+    mut images: ResMut<Assets<Image>>,
+    mut schemes: ResMut<VguiSchemes>,
+    mut loc: ResMut<VguiLocalization>,
+    mut icons: ResMut<VguiIcons>,
+) {
+    if !search_paths.is_changed() || search_paths.0.is_empty() {
+        return;
+    }
+    *schemes = VguiSchemes::load(&search_paths);
+    *loc = VguiLocalization::load(&search_paths, "russian");
+    *icons = VguiIcons {
+        steam_icon: vdf::load_vgui_tga("resource/icon_steam.tga", &search_paths, &mut images),
+        close_icon: vdf::load_vgui_tga("resource/icon_close.tga", &search_paths, &mut images),
+        resizer_icon: vdf::load_vgui_tga("resource/icon_resizer.tga", &search_paths, &mut images),
+        up_icon: vdf::load_vgui_tga("resource/icon_up.tga", &search_paths, &mut images),
+        down_icon: vdf::load_vgui_tga("resource/icon_down.tga", &search_paths, &mut images),
+    };
+}
+
+fn sync_vgui_loc_labels_system(
+    loc: Res<VguiLocalization>,
+    mut q: Query<(&game_menu::VguiLocKey, &mut Text)>,
+) {
+    if !loc.is_changed() {
+        return;
+    }
+    for (key, mut txt) in &mut q {
+        let resolved = loc.resolve(&key.0);
+        if resolved != key.0 && **txt != resolved {
+            (**txt) = resolved.to_string();
+        }
+    }
+}
+
 fn load_vgui2_resources_system(
     search_paths: Option<Res<VguiSearchPaths>>,
     mut images: ResMut<Assets<Image>>,
@@ -358,6 +419,59 @@ fn load_vgui2_resources_system(
     };
 }
 
+/// Magnetic VGUI2 window snapping distance in pixels (`CFrame::OnMove`).
+pub const SNAP_DIST: f32 = 10.0;
+
+/// Snaps a dragged window's `(left, top)` to monitor edges `(0, sw, 0, sh)` and
+/// all other visible windows' `(left, right, top, bottom)` edges within `snap_dist`.
+#[must_use]
+pub fn snap_window_position(
+    pos: Vec2,
+    size: Vec2,
+    screen: Vec2,
+    others: &[(Vec2, Vec2)],
+    snap_dist: f32,
+) -> Vec2 {
+    let mut x_targets = Vec::with_capacity(2 + others.len() * 2);
+    x_targets.push(0.0);
+    x_targets.push(screen.x);
+    let mut y_targets = Vec::with_capacity(2 + others.len() * 2);
+    y_targets.push(0.0);
+    y_targets.push(screen.y);
+
+    for &(op, os) in others {
+        x_targets.push(op.x);
+        x_targets.push(op.x + os.x);
+        y_targets.push(op.y);
+        y_targets.push(op.y + os.y);
+    }
+
+    let mut best_dx: Option<f32> = None;
+    for tx in x_targets {
+        for cand in [tx - pos.x, tx - (pos.x + size.x)] {
+            if cand.abs() <= snap_dist && best_dx.is_none_or(|b| cand.abs() < b.abs()) {
+                best_dx = Some(cand);
+            }
+        }
+    }
+
+    let mut best_dy: Option<f32> = None;
+    for ty in y_targets {
+        for cand in [ty - pos.y, ty - (pos.y + size.y)] {
+            if cand.abs() <= snap_dist && best_dy.is_none_or(|b| cand.abs() < b.abs()) {
+                best_dy = Some(cand);
+            }
+        }
+    }
+
+    let nx = pos.x + best_dx.unwrap_or(0.0);
+    let ny = pos.y + best_dy.unwrap_or(0.0);
+    Vec2::new(
+        nx.clamp(0.0, (screen.x - 100.0).max(0.0)),
+        ny.clamp(0.0, (screen.y - 40.0).max(0.0)),
+    )
+}
+
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn vgui_window_drag_and_resize_system(
     mut commands: Commands,
@@ -365,14 +479,14 @@ fn vgui_window_drag_and_resize_system(
     windows: Query<(Entity, &Window), With<PrimaryWindow>>,
     title_q: Query<(&Interaction, &VguiTitleBar)>,
     resize_q: Query<(&Interaction, &VguiResizeHandle)>,
-    mut win_q: Query<(&mut Node, &mut VguiDraggableWindow, &Visibility)>,
+    mut win_q: Query<(Entity, &mut Node, &mut VguiDraggableWindow, &Visibility)>,
 ) {
     const EDGE_GRIP: f32 = 6.0;
     let Ok((win_ent, win)) = windows.get_single() else {
         return;
     };
     let Some(cursor) = win.cursor_position() else {
-        for (_, mut drag, _) in &mut win_q {
+        for (_, _, mut drag, _) in &mut win_q {
             drag.dragging = false;
             drag.resize_edges = 0;
         }
@@ -380,8 +494,8 @@ fn vgui_window_drag_and_resize_system(
     };
 
     let mut hover_edges: u8 = 0;
-    for (node, drag, vis) in &win_q {
-        if *vis == Visibility::Hidden {
+    for (_, node, drag, vis) in &win_q {
+        if *vis == Visibility::Hidden || !drag.resizable {
             continue;
         }
         if drag.resize_edges != 0 {
@@ -430,8 +544,8 @@ fn vgui_window_drag_and_resize_system(
 
     if mouse.just_pressed(MouseButton::Left) {
         let mut started_resize = false;
-        for (node, mut drag, vis) in &mut win_q {
-            if *vis == Visibility::Hidden {
+        for (_, node, mut drag, vis) in &mut win_q {
+            if *vis == Visibility::Hidden || !drag.resizable {
                 continue;
             }
             let left = match node.left {
@@ -476,7 +590,8 @@ fn vgui_window_drag_and_resize_system(
         if !started_resize {
             for (interaction, handle) in &resize_q {
                 if *interaction == Interaction::Pressed
-                    && let Ok((node, mut drag, _)) = win_q.get_mut(handle.window)
+                    && let Ok((_, node, mut drag, _)) = win_q.get_mut(handle.window)
+                    && drag.resizable
                 {
                     let left = match node.left {
                         Val::Px(v) => v,
@@ -504,7 +619,7 @@ fn vgui_window_drag_and_resize_system(
         if !started_resize {
             for (interaction, title) in &title_q {
                 if *interaction == Interaction::Pressed
-                    && let Ok((node, mut drag, _)) = win_q.get_mut(title.window)
+                    && let Ok((_, node, mut drag, _)) = win_q.get_mut(title.window)
                 {
                     let left = match node.left {
                         Val::Px(v) => v,
@@ -522,19 +637,51 @@ fn vgui_window_drag_and_resize_system(
     }
 
     if !mouse.pressed(MouseButton::Left) {
-        for (_, mut drag, _) in &mut win_q {
+        for (_, _, mut drag, _) in &mut win_q {
             drag.dragging = false;
             drag.resize_edges = 0;
         }
         return;
     }
 
-    for (mut node, drag, _) in &mut win_q {
+    let visible_rects: Vec<(Entity, Vec2, Vec2)> = win_q
+        .iter()
+        .filter_map(|(ent, node, _, vis)| {
+            if *vis == Visibility::Hidden {
+                return None;
+            }
+            let (Val::Px(l), Val::Px(t), Val::Px(w), Val::Px(h)) =
+                (node.left, node.top, node.width, node.height)
+            else {
+                return None;
+            };
+            Some((ent, Vec2::new(l, t), Vec2::new(w, h)))
+        })
+        .collect();
+
+    let screen = Vec2::new(win.width(), win.height());
+    for (ent, mut node, drag, _) in &mut win_q {
         if drag.dragging {
             let next = cursor - drag.drag_offset;
-            node.left = Val::Px(next.x.clamp(0.0, (win.width() - 100.0).max(0.0)));
-            node.top = Val::Px(next.y.clamp(0.0, (win.height() - 40.0).max(0.0)));
-        } else if drag.resize_edges != 0 {
+            let size = Vec2::new(
+                match node.width {
+                    Val::Px(v) => v,
+                    _ => 400.0,
+                },
+                match node.height {
+                    Val::Px(v) => v,
+                    _ => 300.0,
+                },
+            );
+            let others: Vec<(Vec2, Vec2)> = visible_rects
+                .iter()
+                .filter(|(e, _, _)| *e != ent)
+                .map(|(_, p, s)| (*p, *s))
+                .collect();
+            let snapped = snap_window_position(next, size, screen, &others, SNAP_DIST);
+            node.left = Val::Px(snapped.x);
+            node.top = Val::Px(snapped.y);
+        } else if drag.resize_edges != 0 && drag.resizable {
             let delta = cursor - drag.resize_start_cursor;
             let min_w = drag.min_size.x.max(200.0);
             let min_h = drag.min_size.y.max(140.0);
@@ -588,6 +735,7 @@ fn vgui_close_button_system(
                     VguiWindowKind::Console => {
                         if let Some(ref mut c) = console_opt {
                             c.open = false;
+                            c.pending_close = true;
                         }
                     }
                     VguiWindowKind::Options => {
@@ -675,5 +823,93 @@ mod tests {
         focus.console_open = true;
         assert!(focus.any_blocking_ui());
         assert!(focus.blocks_movement());
+    }
+
+    #[test]
+    fn test_window_snapping_to_screen_and_sibling_edges() {
+        let screen = Vec2::new(1024.0, 768.0);
+        let size = Vec2::new(400.0, 300.0);
+
+        // Snap left & top to screen (0, 0) within 10px
+        let snapped = snap_window_position(Vec2::new(7.0, 8.0), size, screen, &[], SNAP_DIST);
+        assert_eq!(snapped, Vec2::new(0.0, 0.0));
+
+        // Snap right & bottom to screen (1024, 768)
+        let snapped_br =
+            snap_window_position(Vec2::new(618.0, 462.0), size, screen, &[], SNAP_DIST);
+        assert_eq!(snapped_br, Vec2::new(1024.0 - 400.0, 768.0 - 300.0));
+
+        // Snap left edge to sibling's right edge (100 + 250 = 350) and top to sibling's top (120)
+        let sibling = (Vec2::new(100.0, 120.0), Vec2::new(250.0, 200.0));
+        let snapped_sib =
+            snap_window_position(Vec2::new(356.0, 125.0), size, screen, &[sibling], SNAP_DIST);
+        assert_eq!(snapped_sib, Vec2::new(350.0, 120.0));
+    }
+
+    #[test]
+    fn test_options_and_create_game_are_non_resizable() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        app.init_resource::<ButtonInput<KeyCode>>();
+        app.init_resource::<ButtonInput<MouseButton>>();
+        app.init_resource::<Assets<Image>>();
+        app.add_plugins(Vgui2Plugin);
+        app.update();
+
+        let mut q = app
+            .world_mut()
+            .query::<(&VguiWindowKind, &VguiDraggableWindow)>();
+        let mut found_options = false;
+        let mut found_create_game = false;
+        let mut found_server_browser = false;
+        for (kind, drag) in q.iter(app.world()) {
+            match kind {
+                VguiWindowKind::Options => {
+                    found_options = true;
+                    assert!(!drag.resizable, "Options dialog must not be resizable");
+                }
+                VguiWindowKind::CreateGame => {
+                    found_create_game = true;
+                    assert!(!drag.resizable, "CreateGame dialog must not be resizable");
+                }
+                VguiWindowKind::PlayerList => {
+                    assert!(!drag.resizable, "PlayerList dialog must not be resizable");
+                }
+                VguiWindowKind::ServerBrowser => {
+                    found_server_browser = true;
+                    assert!(drag.resizable, "ServerBrowser dialog must be resizable");
+                }
+                VguiWindowKind::Console => {}
+            }
+        }
+        assert!(found_options && found_create_game && found_server_browser);
+    }
+
+    #[test]
+    fn test_scoreboard_blocked_when_game_menu_open() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        app.init_resource::<ButtonInput<KeyCode>>();
+        app.init_resource::<ButtonInput<MouseButton>>();
+        app.init_resource::<Assets<Image>>();
+        app.add_plugins(Vgui2Plugin);
+
+        *app.world_mut().resource_mut::<ConnectionState>() = ConnectionState::Connected;
+        app.world_mut().resource_mut::<VguiGameMenuState>().open = true;
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Tab);
+        app.update();
+
+        let mut sb_q = app
+            .world_mut()
+            .query_filtered::<&Visibility, With<scoreboard::VguiScoreBoardRoot>>();
+        for vis in sb_q.iter(app.world()) {
+            assert_eq!(
+                *vis,
+                Visibility::Hidden,
+                "Scoreboard must remain hidden while Esc GameMenu is open"
+            );
+        }
     }
 }

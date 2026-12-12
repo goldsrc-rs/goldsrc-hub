@@ -15,6 +15,10 @@ use crate::contracts::{
 };
 
 const CASCADE_STEP_SECS: f32 = 0.035;
+const RIGHT_REVEAL_SECS: f32 = 0.14;
+
+#[derive(Component, Debug, Clone)]
+pub struct VguiLocKey(pub String);
 
 #[derive(Component)]
 pub struct VguiDisconnectedBackground;
@@ -212,7 +216,8 @@ pub fn spawn_game_menu_system(
             commands.entity(menu_root).add_child(spacer);
             continue;
         }
-        let resolved = loc.resolve(&item.label).to_string();
+        let raw_label = item.label;
+        let resolved = loc.resolve(&raw_label).to_string();
         let btn = commands
             .spawn((
                 VguiGameMenuButton {
@@ -238,6 +243,7 @@ pub fn spawn_game_menu_system(
             ))
             .with_children(|b| {
                 b.spawn((
+                    VguiLocKey(raw_label),
                     Text::new(resolved),
                     TextFont {
                         font: ui_font.clone(),
@@ -321,7 +327,8 @@ pub fn spawn_game_menu_system(
             Node {
                 height: Val::Px(item_height),
                 justify_content: JustifyContent::FlexEnd,
-                align_items: AlignItems::Center,
+                align_items: AlignItems::FlexStart,
+                overflow: Overflow::clip_y(),
                 padding: UiRect::ZERO,
                 ..default()
             },
@@ -329,6 +336,7 @@ pub fn spawn_game_menu_system(
         ))
         .with_children(|b| {
             b.spawn((
+                VguiLocKey("#GameUI_GameMenu_Servers".to_string()),
                 Text::new(servers_label),
                 TextFont {
                     font: ui_font,
@@ -451,14 +459,20 @@ pub fn update_game_menu_system(
         if dialogs.any_open() {
             dialogs.close_all();
         } else if is_disconnected {
-            if let Some(ref mut c) = console_opt {
+            if let Some(ref mut c) = console_opt
+                && c.open
+            {
                 c.open = false;
+                c.pending_close = true;
             }
         } else if menu_state.open || console_open {
             // CS 1.6 `CGameUI::HideGameUI()`: pressing Esc closes both GameMenu and Console together.
             menu_state.open = false;
-            if let Some(ref mut c) = console_opt {
+            if let Some(ref mut c) = console_opt
+                && c.open
+            {
                 c.open = false;
+                c.pending_close = true;
             }
         } else {
             menu_state.open = true;
@@ -521,7 +535,13 @@ pub fn update_game_menu_system(
     menu_state.left_cascade_timer = (menu_state.left_cascade_timer + dt).min(10.0);
     menu_state.right_cascade_timer = (menu_state.right_cascade_timer + dt).min(10.0);
 
-    // Update bottom-up cascade visibility for menu items above Counter-Strike / Steam logos
+    let item_height = schemes
+        .tracker
+        .string("InGameDesktop/MenuItemHeight")
+        .and_then(|s| s.parse::<f32>().ok())
+        .unwrap_or(28.0);
+
+    // Update cascade visibility for menu items above Counter-Strike / Steam logos
     for (item, mut vis, mut node) in &mut ui.cascade_q {
         if is_disconnected && item.only_in_game {
             if *vis != Visibility::Hidden {
@@ -535,18 +555,34 @@ pub fn update_game_menu_system(
         if node.display != Display::Flex {
             node.display = Display::Flex;
         }
-        let timer = match item.group {
-            MenuCascadeGroup::Left => menu_state.left_cascade_timer,
-            MenuCascadeGroup::Right => menu_state.right_cascade_timer,
-        };
-        let threshold = item.order_from_bottom as f32 * CASCADE_STEP_SECS;
-        let next = if timer >= threshold {
-            Visibility::Inherited
-        } else {
-            Visibility::Hidden
-        };
-        if *vis != next {
-            *vis = next;
+        match item.group {
+            MenuCascadeGroup::Left => {
+                let threshold = item.order_from_bottom as f32 * CASCADE_STEP_SECS;
+                let next = if menu_state.left_cascade_timer >= threshold {
+                    Visibility::Inherited
+                } else {
+                    Visibility::Hidden
+                };
+                if *vis != next {
+                    *vis = next;
+                }
+            }
+            MenuCascadeGroup::Right => {
+                // Top-to-bottom reveal animation when Steam icon is clicked
+                let delay = item.order_from_bottom as f32 * CASCADE_STEP_SECS;
+                let progress =
+                    ((menu_state.right_cascade_timer - delay) / RIGHT_REVEAL_SECS).clamp(0.0, 1.0);
+                node.height = Val::Px(item_height * progress);
+                node.margin.bottom = Val::Px(item_height * (1.0 - progress));
+                let next = if progress > 0.0 {
+                    Visibility::Inherited
+                } else {
+                    Visibility::Hidden
+                };
+                if *vis != next {
+                    *vis = next;
+                }
+            }
         }
     }
 

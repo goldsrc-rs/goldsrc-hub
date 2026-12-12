@@ -362,12 +362,39 @@ pub fn load_vgui_tga(
 }
 
 /// Unified VGUI2 localization dictionary (`gameui_*.txt` + `valve_*.txt` + `cstrike_*.txt`).
-#[derive(Resource, Debug, Clone, Default)]
+#[derive(Resource, Debug, Clone)]
 pub struct VguiLocalization {
     tokens: HashMap<String, String>,
 }
 
+impl Default for VguiLocalization {
+    fn default() -> Self {
+        let mut loc = Self {
+            tokens: HashMap::new(),
+        };
+        loc.insert_russian_fallbacks();
+        loc
+    }
+}
+
 impl VguiLocalization {
+    fn insert_russian_fallbacks(&mut self) {
+        const FALLBACKS: &[(&str, &str)] = &[
+            ("gameui_gamemenu_resumegame", "Продолжить игру"),
+            ("gameui_gamemenu_disconnect", "Отключиться"),
+            ("gameui_gamemenu_playerlist", "Список игроков"),
+            ("gameui_gamemenu_newgame", "Новая игра"),
+            ("gameui_gamemenu_findservers", "Найти серверы"),
+            ("gameui_gamemenu_options", "Настройки"),
+            ("gameui_gamemenu_quit", "Выход"),
+            ("gameui_gamemenu_servers", "Серверы"),
+            ("gameui_console", "Консоль"),
+        ];
+        for &(k, v) in FALLBACKS {
+            self.tokens.insert(k.to_string(), v.to_string());
+        }
+    }
+
     #[must_use]
     pub fn load(search_paths: &VguiSearchPaths, lang: &str) -> Self {
         let mut loc = Self::default();
