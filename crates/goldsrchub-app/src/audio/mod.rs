@@ -15,38 +15,135 @@ use goldsrc_engine_audio::{MaterialTable, MixerAudioSink, StepSoundContext, Wate
 
 use crate::player::{CameraControlMode, PlayerController};
 
-/// Default CS 1.6 game directories for resolving audio and materials.txt.
+/// Default CS 1.6 game directories for resolving audio, VGUI2 `.res`, and `materials.txt`.
 pub const DEFAULT_GAME_DIRS: &[&str] = &[
     "cstrike",
     "valve",
+    "platform",
     "assets/cstrike",
     "assets/valve",
+    "assets/platform",
     "../CS16/cstrike",
     "../CS16/valve",
+    "../CS16/platform",
 ];
 
+fn push_unique_dir(dirs: &mut Vec<PathBuf>, path: PathBuf) {
+    if !dirs.iter().any(|d| d == &path) {
+        dirs.push(path);
+    }
+}
+
+fn parse_local_toml_game_dir(path: &std::path::Path) -> Option<PathBuf> {
+    let content = fs::read_to_string(path).ok()?;
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        if let Some((key, val)) = trimmed.split_once('=')
+            && key.trim() == "game_dir"
+        {
+            let unquoted = val.trim().trim_matches('"').trim_matches('\'');
+            if !unquoted.is_empty() {
+                let candidate = PathBuf::from(unquoted);
+                if candidate.is_dir() {
+                    return Some(candidate);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Dynamically discovers local Half-Life / CS 1.6 game installation roots without hardcoded paths:
+/// 1. `GOLDSRC_GAME_DIR` / `GOLDHUB_GAME_DIR` / `GOLDS_GAME_DIR` environment variables.
+/// 2. Local `.goldhub.local.toml` (`game_dir = "..."`) in cwd or executable ancestor directories.
+/// 3. Standard Steam (`ProgramFiles(x86)`) and `<drive>:/Games/*` folders containing `cstrike/liblist.gam`.
+#[must_use]
+pub fn discover_local_game_roots() -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    for var in ["GOLDSRC_GAME_DIR", "GOLDHUB_GAME_DIR", "GOLDS_GAME_DIR"] {
+        if let Ok(env_dir) = std::env::var(var) {
+            let root = PathBuf::from(env_dir);
+            if root.is_dir() {
+                push_unique_dir(&mut roots, root);
+            }
+        }
+    }
+
+    let mut cfg_bases = Vec::new();
+    if let Ok(cwd) = std::env::current_dir() {
+        cfg_bases.push(cwd);
+    }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(exe_dir) = exe.parent()
+    {
+        for anc in exe_dir.ancestors().take(5) {
+            cfg_bases.push(anc.to_path_buf());
+        }
+    }
+    for base in cfg_bases {
+        if let Some(root) = parse_local_toml_game_dir(&base.join(".goldhub.local.toml")) {
+            push_unique_dir(&mut roots, root);
+        }
+    }
+
+    if let Ok(pf86) = std::env::var("ProgramFiles(x86)") {
+        let steam_hl = PathBuf::from(pf86)
+            .join("Steam")
+            .join("steamapps")
+            .join("common")
+            .join("Half-Life");
+        if steam_hl.join("cstrike").is_dir() {
+            push_unique_dir(&mut roots, steam_hl);
+        }
+    }
+
+    for drive in ['C', 'D', 'E'] {
+        let games_root = PathBuf::from(format!("{drive}:/Games"));
+        if let Ok(entries) = fs::read_dir(&games_root) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.join("cstrike").join("liblist.gam").is_file() {
+                    push_unique_dir(&mut roots, path);
+                }
+            }
+        }
+    }
+
+    roots
+}
+
 /// Collects candidate game search directories in priority order:
-/// 1. Extra directories provided from level setup (e.g. BSP directory and parent)
-/// 2. GOLDHUB_GAME_DIR / GOLDS_GAME_DIR environment variable overrides
-/// 3. DEFAULT_GAME_DIRS known installations
+/// 1. Extra directories provided from level setup (e.g. BSP directory and sibling `cstrike`/`valve`/`platform`)
+/// 2. Dynamically discovered game roots (`env`, `.goldhub.local.toml`, Steam, `<drive>:/Games/*`)
+/// 3. `DEFAULT_GAME_DIRS` relative fallbacks
 #[must_use]
 pub fn collect_game_search_dirs(extra_dirs: &[PathBuf]) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     for d in extra_dirs {
-        dirs.push(d.clone());
+        push_unique_dir(&mut dirs, d.clone());
+        if let Some(parent) = d.parent() {
+            let name = d.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if name.eq_ignore_ascii_case("cstrike")
+                || name.eq_ignore_ascii_case("valve")
+                || name.eq_ignore_ascii_case("platform")
+            {
+                push_unique_dir(&mut dirs, parent.join("cstrike"));
+                push_unique_dir(&mut dirs, parent.join("valve"));
+                push_unique_dir(&mut dirs, parent.join("platform"));
+            }
+        }
     }
-    if let Ok(env_dir) = std::env::var("GOLDHUB_GAME_DIR") {
-        dirs.push(PathBuf::from(&env_dir));
-        dirs.push(PathBuf::from(&env_dir).join("cstrike"));
-        dirs.push(PathBuf::from(&env_dir).join("valve"));
-    }
-    if let Ok(env_dir) = std::env::var("GOLDS_GAME_DIR") {
-        dirs.push(PathBuf::from(&env_dir));
-        dirs.push(PathBuf::from(&env_dir).join("cstrike"));
-        dirs.push(PathBuf::from(&env_dir).join("valve"));
+    for root in discover_local_game_roots() {
+        push_unique_dir(&mut dirs, root.join("cstrike"));
+        push_unique_dir(&mut dirs, root.join("valve"));
+        push_unique_dir(&mut dirs, root.join("platform"));
+        push_unique_dir(&mut dirs, root);
     }
     for def in DEFAULT_GAME_DIRS {
-        dirs.push(PathBuf::from(def));
+        push_unique_dir(&mut dirs, PathBuf::from(def));
     }
     dirs
 }
@@ -276,7 +373,9 @@ pub struct GoldSrcAudioPlugin;
 
 impl Plugin for GoldSrcAudioPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<GameSearchPaths>();
+        app.insert_resource(GameSearchPaths {
+            dirs: collect_game_search_dirs(&[]),
+        });
         app.init_resource::<LevelGroundMaterialIndex>();
         app.init_resource::<GoldSrcAudioBank>();
         app.add_systems(Startup, setup_goldsrc_audio_bank);

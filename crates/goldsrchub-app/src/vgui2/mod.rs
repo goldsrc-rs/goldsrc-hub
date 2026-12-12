@@ -37,7 +37,11 @@ pub struct Vgui2Plugin;
 impl Plugin for Vgui2Plugin {
     fn build(&self, app: &mut App) {
         if let Some(sp) = app.world().get_resource::<GameSearchPaths>().cloned() {
-            app.insert_resource(VguiSearchPaths(sp.dirs));
+            app.insert_resource(VguiSearchPaths(crate::audio::collect_game_search_dirs(
+                &sp.dirs,
+            )));
+        } else {
+            app.insert_resource(VguiSearchPaths(crate::audio::collect_game_search_dirs(&[])));
         }
         if let Some(hf) = app.world().get_resource::<HudFontResources>().cloned() {
             app.insert_resource(VguiFontResources {
@@ -86,7 +90,7 @@ fn sync_vgui_search_paths_system(
     if let Some(sp) = sp_opt
         && sp.is_changed()
     {
-        vgui_sp.0.clone_from(&sp.dirs);
+        vgui_sp.0 = crate::audio::collect_game_search_dirs(&sp.dirs);
     }
 }
 

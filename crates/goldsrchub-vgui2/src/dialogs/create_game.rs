@@ -3,12 +3,15 @@
 use bevy::prelude::*;
 
 use super::widgets::{
-    CheckStateKey, TabGroup, TextFieldKey, TrackerColors, VguiTabPane, spawn_check_button,
-    spawn_combo_box_row, spawn_radio_button, spawn_tab_strip, spawn_text_entry_row,
+    CheckStateKey, TabGroup, TextFieldKey, TrackerColors, VguiTabPane, spawn_tab_strip,
 };
 use super::{DialogButtonAction, VguiDialogsModel, spawn_dialog_button, spawn_vgui_dialog_shell};
-use crate::contracts::{LoadMapRequestEvent, VguiDialogState};
+use crate::contracts::{LoadMapRequestEvent, VguiDialogState, VguiSearchPaths};
+use crate::res_engine::{
+    ResControlBinding, load_res_controls_or_fallback, spawn_res_page_controls,
+};
 use crate::scheme::VguiSchemes;
+use crate::vdf::VguiLocalization;
 use crate::{VguiWindowKind, spawn_vgui_bevel_borders};
 
 #[derive(Component)]
@@ -18,6 +21,8 @@ pub struct VguiCreateGameDialogRoot;
 pub(super) fn spawn_create_game_dialog(
     commands: &mut Commands,
     schemes: &VguiSchemes,
+    loc: &VguiLocalization,
+    search_paths: Option<&VguiSearchPaths>,
     font: Handle<Font>,
 ) {
     let c = TrackerColors::from_schemes(schemes);
@@ -26,14 +31,23 @@ pub(super) fn spawn_create_game_dialog(
         schemes,
         font.clone(),
         VguiWindowKind::CreateGame,
-        "Новая игра",
-        Vec2::new(180.0, 120.0),
-        Vec2::new(430.0, 360.0),
-        Vec2::new(430.0, 360.0),
+        loc.resolve("#GameUI_CreateMultiplayerGame"),
+        Vec2::new(180.0, 90.0),
+        Vec2::new(368.0, 468.0),
+        Vec2::new(368.0, 468.0),
         95,
         false,
     );
     commands.entity(cg_root).insert(VguiCreateGameDialogRoot);
+
+    let server_specs =
+        load_res_controls_or_fallback("resource/CreateMultiplayerGameServerPage.res", search_paths);
+    let gameplay_specs = load_res_controls_or_fallback(
+        "resource/CreateMultiplayerGameGameplayPage.res",
+        search_paths,
+    );
+    let bot_specs =
+        load_res_controls_or_fallback("resource/CreateMultiplayerGameBotPage.res", search_paths);
 
     commands.entity(cg_body).with_children(|body| {
         spawn_tab_strip(
@@ -41,7 +55,7 @@ pub(super) fn spawn_create_game_dialog(
             &c,
             &font,
             TabGroup::CreateGame,
-            &["Карта", "Настройка игры"],
+            &["Карта", "Настройка игры", "Настройка ботов"],
         );
 
         body.spawn((
@@ -49,7 +63,7 @@ pub(super) fn spawn_create_game_dialog(
                 width: Val::Percent(100.0),
                 flex_grow: 1.0,
                 flex_direction: FlexDirection::Column,
-                padding: UiRect::all(Val::Px(12.0)),
+                padding: UiRect::all(Val::Px(4.0)),
                 ..default()
             },
             BackgroundColor(c.ctrl_bg),
@@ -57,7 +71,7 @@ pub(super) fn spawn_create_game_dialog(
         .with_children(|sheet| {
             spawn_vgui_bevel_borders(sheet, c.bright, c.dark);
 
-            // Tab 0: Карта
+            // Tab 0: Карта (CreateMultiplayerGameServerPage.res)
             sheet
                 .spawn((
                     VguiTabPane {
@@ -65,74 +79,54 @@ pub(super) fn spawn_create_game_dialog(
                         index: 0,
                     },
                     Node {
-                        width: Val::Percent(100.0),
-                        flex_direction: FlexDirection::Column,
-                        row_gap: Val::Px(10.0),
+                        width: Val::Px(338.0),
+                        height: Val::Px(356.0),
                         ..default()
                     },
                 ))
                 .with_children(|tab| {
-                    spawn_combo_box_row(
+                    spawn_res_page_controls(
                         tab,
+                        &server_specs,
+                        Vec2::new(338.0, 356.0),
                         &c,
                         &font,
-                        "Карта",
-                        TextFieldKey::ComboMapName,
-                        DialogButtonAction::NextMap,
-                        220.0,
-                    );
-                    spawn_check_button(
-                        tab,
-                        &c,
-                        &font,
-                        "Включить ботов в эту игру",
-                        CheckStateKey::CreateEnableBots,
-                        DialogButtonAction::ToggleEnableBots,
-                    );
-                    spawn_text_entry_row(
-                        tab,
-                        &c,
-                        &font,
-                        "Число ботов",
-                        TextFieldKey::CreateBotCount,
-                        true,
-                        90.0,
-                    );
-
-                    // Сложность radio group
-                    tab.spawn(Node {
-                        flex_direction: FlexDirection::Column,
-                        row_gap: Val::Px(4.0),
-                        margin: UiRect::top(Val::Px(4.0)),
-                        ..default()
-                    })
-                    .with_children(|grp| {
-                        grp.spawn((
-                            Text::new("Сложность"),
-                            TextFont {
-                                font: font.clone(),
-                                font_size: 12.0,
-                                font_smoothing: bevy::text::FontSmoothing::None,
+                        loc,
+                        |spec| match spec.field_name.as_str() {
+                            "MapList" => ResControlBinding::ComboBox {
+                                key: TextFieldKey::ComboMapName,
+                                action: DialogButtonAction::NextMap,
                             },
-                            TextColor(c.text),
-                        ));
-                        for (idx, label) in ["Легкая", "Средняя", "Тяжелая", "Эксперт"]
-                            .iter()
-                            .enumerate()
-                        {
-                            spawn_radio_button(
-                                grp,
-                                &c,
-                                &font,
-                                label,
-                                idx,
-                                DialogButtonAction::SelectBotDifficulty(idx),
-                            );
-                        }
-                    });
+                            "EnableBotsCheck" => ResControlBinding::CheckButton {
+                                key: CheckStateKey::CreateEnableBots,
+                                action: DialogButtonAction::ToggleEnableBots,
+                            },
+                            "BotQuotaCombo" => ResControlBinding::TextEntry {
+                                key: TextFieldKey::CreateBotCount,
+                                editable: true,
+                            },
+                            "SkillLevelEasy" => ResControlBinding::RadioButton {
+                                index: 0,
+                                action: DialogButtonAction::SelectBotDifficulty(0),
+                            },
+                            "SkillLevelNormal" => ResControlBinding::RadioButton {
+                                index: 1,
+                                action: DialogButtonAction::SelectBotDifficulty(1),
+                            },
+                            "SkillLevelHard" => ResControlBinding::RadioButton {
+                                index: 2,
+                                action: DialogButtonAction::SelectBotDifficulty(2),
+                            },
+                            "SkillLevelExpert" => ResControlBinding::RadioButton {
+                                index: 3,
+                                action: DialogButtonAction::SelectBotDifficulty(3),
+                            },
+                            _ => ResControlBinding::Static,
+                        },
+                    );
                 });
 
-            // Tab 1: Настройка игры
+            // Tab 1: Настройка игры (CreateMultiplayerGameGameplayPage.res)
             sheet
                 .spawn((
                     VguiTabPane {
@@ -140,47 +134,104 @@ pub(super) fn spawn_create_game_dialog(
                         index: 1,
                     },
                     Node {
-                        width: Val::Percent(100.0),
-                        flex_direction: FlexDirection::Column,
-                        row_gap: Val::Px(10.0),
+                        width: Val::Px(338.0),
+                        height: Val::Px(356.0),
                         ..default()
                     },
                 ))
                 .with_children(|tab| {
-                    spawn_text_entry_row(
+                    let has_explicit_entries = gameplay_specs
+                        .iter()
+                        .any(|s| s.field_name == "HostnameEntry");
+                    let specs_to_spawn = if has_explicit_entries {
+                        gameplay_specs.clone()
+                    } else {
+                        load_res_controls_or_fallback(
+                            "resource/CreateMultiplayerGameGameplayPage.res",
+                            None,
+                        )
+                    };
+                    spawn_res_page_controls(
                         tab,
+                        &specs_to_spawn,
+                        Vec2::new(338.0, 356.0),
                         &c,
                         &font,
-                        "Имя сервера",
-                        TextFieldKey::CreateHostname,
-                        true,
-                        210.0,
+                        loc,
+                        |spec| match spec.field_name.as_str() {
+                            "HostnameEntry" => ResControlBinding::TextEntry {
+                                key: TextFieldKey::CreateHostname,
+                                editable: true,
+                            },
+                            "MaxPlayersEntry" => ResControlBinding::TextEntry {
+                                key: TextFieldKey::CreateMaxPlayers,
+                                editable: true,
+                            },
+                            "PasswordEntry" => ResControlBinding::TextEntry {
+                                key: TextFieldKey::CreatePassword,
+                                editable: true,
+                            },
+                            "LanCheck" => ResControlBinding::CheckButton {
+                                key: CheckStateKey::CreateSvLan,
+                                action: DialogButtonAction::ToggleLan,
+                            },
+                            _ => ResControlBinding::Static,
+                        },
                     );
-                    spawn_text_entry_row(
+                });
+
+            // Tab 2: Настройка ботов (CreateMultiplayerGameBotPage.res)
+            sheet
+                .spawn((
+                    VguiTabPane {
+                        group: TabGroup::CreateGame,
+                        index: 2,
+                    },
+                    Node {
+                        width: Val::Px(338.0),
+                        height: Val::Px(356.0),
+                        ..default()
+                    },
+                ))
+                .with_children(|tab| {
+                    spawn_res_page_controls(
                         tab,
+                        &bot_specs,
+                        Vec2::new(338.0, 356.0),
                         &c,
                         &font,
-                        "Макс. игроков",
-                        TextFieldKey::CreateMaxPlayers,
-                        true,
-                        210.0,
-                    );
-                    spawn_text_entry_row(
-                        tab,
-                        &c,
-                        &font,
-                        "Пароль",
-                        TextFieldKey::CreatePassword,
-                        true,
-                        210.0,
-                    );
-                    spawn_check_button(
-                        tab,
-                        &c,
-                        &font,
-                        "Локальная сеть",
-                        CheckStateKey::CreateSvLan,
-                        DialogButtonAction::ToggleLan,
+                        loc,
+                        |spec| {
+                            let bit = match spec.field_name.as_str() {
+                                "BotJoinAfterPlayerCheck" => Some(0),
+                                "BotDeferToHumanCheck" => Some(1),
+                                "BotAllowRogueCheck" => Some(2),
+                                "BotAllowPistolsCheck" => Some(3),
+                                "BotAllowShotgunsCheck" => Some(4),
+                                "BotAllowSubmachineGunsCheck" => Some(5),
+                                "BotAllowRiflesCheck" => Some(6),
+                                "BotAllowMachineGunsCheck" => Some(7),
+                                "BotAllowSnipersCheck" => Some(8),
+                                "BotAllowGrenadesCheck" => Some(9),
+                                "BotAllowShieldCheck" => Some(10),
+                                _ => None,
+                            };
+                            bit.map_or_else(
+                                || {
+                                    if spec.control_name == "ComboBox"
+                                        || spec.control_name == "TextEntry"
+                                    {
+                                        ResControlBinding::Skip
+                                    } else {
+                                        ResControlBinding::Static
+                                    }
+                                },
+                                |b| ResControlBinding::CheckButton {
+                                    key: CheckStateKey::BotFlag(b),
+                                    action: DialogButtonAction::ToggleBotFlag(b),
+                                },
+                            )
+                        },
                     );
                 });
         });
@@ -198,14 +249,14 @@ pub(super) fn spawn_create_game_dialog(
                 row,
                 schemes,
                 font.clone(),
-                "Запуск",
+                loc.resolve("#GameUI_Start"),
                 DialogButtonAction::StartNewGame,
             );
             spawn_dialog_button(
                 row,
                 schemes,
                 font,
-                "Отмена",
+                loc.resolve("#GameUI_Cancel"),
                 DialogButtonAction::CancelCreateGame,
             );
         });
@@ -229,6 +280,9 @@ pub(super) fn handle_create_game_action(
         }
         DialogButtonAction::SelectBotDifficulty(idx) => model.create_bot_difficulty = idx.min(3),
         DialogButtonAction::ToggleLan => model.create_sv_lan = !model.create_sv_lan,
+        DialogButtonAction::ToggleBotFlag(bit) => {
+            model.create_bot_flags ^= 1u16 << (bit.min(15));
+        }
         DialogButtonAction::StartNewGame => {
             let map_name = model
                 .available_maps

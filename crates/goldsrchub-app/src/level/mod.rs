@@ -30,13 +30,11 @@ pub fn resolve_bsp_path(requested: Option<&str>) -> Option<PathBuf> {
         let req_str = safe_req.to_string_lossy();
         let stem = req_str.strip_suffix(".bsp").unwrap_or(&req_str);
         let bsp_name = format!("{stem}.bsp");
-        for env_key in ["GOLDSRC_GAME_DIR", "GOLDHUB_GAME_DIR", "GOLDS_GAME_DIR"] {
-            if let Ok(base) = std::env::var(env_key) {
-                for sub in ["cstrike/maps", "valve/maps", "maps"] {
-                    let cand = Path::new(&base).join(sub).join(&bsp_name);
-                    if cand.exists() {
-                        return Some(cand);
-                    }
+        for dir in crate::audio::collect_game_search_dirs(&[]) {
+            for sub in ["maps", "cstrike/maps", "valve/maps"] {
+                let cand = dir.join(sub).join(&bsp_name);
+                if cand.exists() {
+                    return Some(cand);
                 }
             }
         }

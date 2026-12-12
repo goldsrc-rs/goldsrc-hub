@@ -7,8 +7,10 @@ use super::widgets::{
     spawn_check_button, spawn_scrollbar_track, spawn_tab_strip,
 };
 use super::{DialogButtonAction, VguiDialogsModel, spawn_dialog_button, spawn_vgui_dialog_shell};
-use crate::contracts::{LoadMapRequestEvent, VguiDialogState};
+use crate::contracts::{LoadMapRequestEvent, VguiDialogState, VguiSearchPaths};
+use crate::res_engine::{load_res_controls_or_fallback, parse_vgui_coord};
 use crate::scheme::VguiSchemes;
+use crate::vdf::VguiLocalization;
 use crate::{VguiWindowKind, spawn_vgui_bevel_borders};
 
 pub const MAX_SERVER_ROWS: usize = 12;
@@ -116,17 +118,30 @@ const COL_HEADERS: &[(&str, f32)] = &[
 pub(super) fn spawn_server_browser_dialog(
     commands: &mut Commands,
     schemes: &VguiSchemes,
+    loc: &VguiLocalization,
+    search_paths: Option<&VguiSearchPaths>,
     font: Handle<Font>,
 ) {
     let c = TrackerColors::from_schemes(schemes);
+    let browser_res =
+        load_res_controls_or_fallback("servers/DialogServerBrowser.res", search_paths);
+    let (frame_w, frame_h) = browser_res
+        .iter()
+        .find(|s| s.field_name == "CServerBrowserDialog")
+        .map_or((640.0, 410.0), |s| {
+            (
+                parse_vgui_coord(&s.wide, 1024.0).max(620.0),
+                parse_vgui_coord(&s.tall, 768.0).max(396.0),
+            )
+        });
     let (sb_root, sb_body) = spawn_vgui_dialog_shell(
         commands,
         schemes,
         font.clone(),
         VguiWindowKind::ServerBrowser,
-        "Серверы",
+        loc.resolve("#ServerBrowser_Servers"),
         Vec2::new(80.0, 60.0),
-        Vec2::new(720.0, 440.0),
+        Vec2::new(frame_w, frame_h),
         Vec2::new(560.0, 320.0),
         96,
         true,
@@ -140,11 +155,11 @@ pub(super) fn spawn_server_browser_dialog(
             &font,
             TabGroup::ServerBrowser,
             &[
-                "Интернет",
-                "Избранное",
-                "История",
-                "Локальная сеть",
-                "Друзья",
+                loc.resolve("#ServerBrowser_Internet"),
+                loc.resolve("#ServerBrowser_Favorites"),
+                loc.resolve("#ServerBrowser_History"),
+                loc.resolve("#ServerBrowser_LAN"),
+                loc.resolve("#ServerBrowser_Friends"),
             ],
         );
 

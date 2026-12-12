@@ -24,6 +24,9 @@ pub struct VguiLocKey(pub String);
 pub struct VguiDisconnectedBackground;
 
 #[derive(Component)]
+pub struct VguiBackgroundTile;
+
+#[derive(Component)]
 pub struct VguiGameMenuBackdrop;
 
 #[derive(Component)]
@@ -128,31 +131,10 @@ pub fn spawn_game_menu_system(
         ))
         .id();
 
-    if let Some(sp) = search_paths.as_deref() {
-        let bg_layout = load_background_layout(sp);
-        let base_w = bg_layout.base_w.max(1.0);
-        let base_h = bg_layout.base_h.max(1.0);
-        for tile in bg_layout.tiles {
-            if let Some(handle) = load_vgui_tga(&tile.path, sp, &mut images) {
-                let (tw, th) = images.get(&handle).map_or((256.0, 256.0), |img| {
-                    (img.width() as f32, img.height() as f32)
-                });
-                let tile_ent = commands
-                    .spawn((
-                        ImageNode::new(handle),
-                        Node {
-                            position_type: PositionType::Absolute,
-                            left: Val::Percent((tile.x / base_w) * 100.0),
-                            top: Val::Percent((tile.y / base_h) * 100.0),
-                            width: Val::Percent((tw / base_w) * 100.0),
-                            height: Val::Percent((th / base_h) * 100.0),
-                            ..default()
-                        },
-                    ))
-                    .id();
-                commands.entity(bg_root).add_child(tile_ent);
-            }
-        }
+    if let Some(sp) = search_paths.as_deref()
+        && !sp.0.is_empty()
+    {
+        spawn_background_tiles_for_root(&mut commands, bg_root, sp, &mut images);
     }
 
     // Fullscreen backdrop (`m_BackdropColor = (0, 0, 0, 128)`, BasePanel.cpp:881)
@@ -706,4 +688,63 @@ pub fn update_game_menu_system(
             }
         }
     }
+}
+
+pub(crate) fn spawn_background_tiles_for_root(
+    commands: &mut Commands,
+    bg_root: Entity,
+    sp: &VguiSearchPaths,
+    images: &mut Assets<Image>,
+) {
+    let bg_layout = load_background_layout(sp);
+    let base_w = bg_layout.base_w.max(1.0);
+    let base_h = bg_layout.base_h.max(1.0);
+    for tile in bg_layout.tiles {
+        if let Some(handle) = load_vgui_tga(&tile.path, sp, images) {
+            let (tw, th) = images.get(&handle).map_or((256.0, 256.0), |img| {
+                (img.width() as f32, img.height() as f32)
+            });
+            let tile_ent = commands
+                .spawn((
+                    VguiBackgroundTile,
+                    ImageNode::new(handle),
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Percent((tile.x / base_w) * 100.0),
+                        top: Val::Percent((tile.y / base_h) * 100.0),
+                        width: Val::Percent((tw / base_w) * 100.0),
+                        height: Val::Percent((th / base_h) * 100.0),
+                        ..default()
+                    },
+                ))
+                .id();
+            commands.entity(bg_root).add_child(tile_ent);
+        }
+    }
+}
+
+/// Reactively loads/reloads `resource/BackgroundLayout.txt` tiles whenever `VguiSearchPaths`
+/// changes or on the first frame after `VguiSearchPaths` is populated.
+pub fn sync_background_layout_system(
+    mut commands: Commands,
+    search_paths: Res<VguiSearchPaths>,
+    bg_root_q: Query<Entity, With<VguiDisconnectedBackground>>,
+    tile_q: Query<Entity, With<VguiBackgroundTile>>,
+    mut images: ResMut<Assets<Image>>,
+    mut synced_once: Local<bool>,
+) {
+    if search_paths.0.is_empty() {
+        return;
+    }
+    if *synced_once && !search_paths.is_changed() {
+        return;
+    }
+    let Ok(bg_root) = bg_root_q.get_single() else {
+        return;
+    };
+    *synced_once = true;
+    for tile_ent in &tile_q {
+        commands.entity(tile_ent).despawn_recursive();
+    }
+    spawn_background_tiles_for_root(&mut commands, bg_root, &search_paths, &mut images);
 }

@@ -12,6 +12,7 @@ pub mod contracts;
 pub mod dialogs;
 pub mod game_menu;
 pub mod ingame_menus;
+pub mod res_engine;
 pub mod res_layout;
 pub mod scheme;
 pub mod scoreboard;
@@ -32,7 +33,20 @@ pub use ingame_menus::{VguiInGameActiveButtons, VguiTeamClassState};
 pub use scheme::VguiSchemes;
 pub use vdf::VguiLocalization;
 
-/// Cached UI TGA icons loaded from `platform/resource/` or `cstrike/resource/`.
+/// Tracks the monotonically increasing `GlobalZIndex` for click-to-front and newly shown windows.
+#[derive(Resource, Debug, Clone)]
+pub struct VguiWindowZOrder {
+    pub next_z: i32,
+}
+
+impl Default for VguiWindowZOrder {
+    fn default() -> Self {
+        Self { next_z: 120 }
+    }
+}
+
+/// Cached UI TGA icons loaded from `platform/resource/` or `cstrike/resource/`,
+/// with crisp 1:1 procedural pixel fallbacks when `.tga` assets are absent.
 #[derive(Resource, Debug, Default, Clone)]
 pub struct VguiIcons {
     pub steam_icon: Option<Handle<Image>>,
@@ -62,6 +76,7 @@ pub struct VguiDraggableWindow {
     pub resize_start_rect: Vec4, // (left, top, width, height)
     pub min_size: Vec2,
     pub resizable: bool,
+    pub prev_visible: bool,
 }
 
 #[derive(Component, Debug, Clone, Copy)]
@@ -174,6 +189,7 @@ impl Plugin for Vgui2Plugin {
             .init_resource::<VguiSchemes>()
             .init_resource::<VguiLocalization>()
             .init_resource::<VguiIcons>()
+            .init_resource::<VguiWindowZOrder>()
             .init_resource::<VguiGameMenuState>()
             .init_resource::<VguiTeamClassState>()
             .init_resource::<VguiInGameActiveButtons>()
@@ -205,6 +221,8 @@ impl Plugin for Vgui2Plugin {
                 Update,
                 (
                     reload_vgui2_on_search_paths_system,
+                    game_menu::sync_background_layout_system
+                        .after(reload_vgui2_on_search_paths_system),
                     sync_vgui_text_fonts_system,
                     sync_vgui_loc_labels_system.after(reload_vgui2_on_search_paths_system),
                     bind_vgui_tga_icons_system,
@@ -215,7 +233,10 @@ impl Plugin for Vgui2Plugin {
                     ingame_menus::update_ingame_menus_system,
                     ingame_menus::update_ingame_info_panel_system
                         .after(ingame_menus::update_ingame_menus_system),
+                    vgui_click_to_front_system.before(vgui_window_drag_and_resize_system),
                     vgui_window_drag_and_resize_system,
+                    bring_newly_shown_windows_to_front_system
+                        .after(dialogs::update_vgui_dialogs_system),
                     vgui_close_button_system,
                     vgui_console_submit_button_system,
                     sync_ui_focus_state_system
@@ -374,13 +395,7 @@ fn reload_vgui2_on_search_paths_system(
     }
     *schemes = VguiSchemes::load(&search_paths);
     *loc = VguiLocalization::load(&search_paths, "russian");
-    *icons = VguiIcons {
-        steam_icon: vdf::load_vgui_tga("resource/icon_steam.tga", &search_paths, &mut images),
-        close_icon: vdf::load_vgui_tga("resource/icon_close.tga", &search_paths, &mut images),
-        resizer_icon: vdf::load_vgui_tga("resource/icon_resizer.tga", &search_paths, &mut images),
-        up_icon: vdf::load_vgui_tga("resource/icon_up.tga", &search_paths, &mut images),
-        down_icon: vdf::load_vgui_tga("resource/icon_down.tga", &search_paths, &mut images),
-    };
+    *icons = load_or_fallback_vgui_icons(&search_paths, &mut images);
 }
 
 fn sync_vgui_loc_labels_system(
@@ -405,18 +420,199 @@ fn load_vgui2_resources_system(
     mut loc: ResMut<VguiLocalization>,
     mut icons: ResMut<VguiIcons>,
 ) {
-    let Some(sp) = search_paths.as_deref() else {
+    let empty = VguiSearchPaths::default();
+    let sp = search_paths.as_deref().unwrap_or(&empty);
+    if !sp.0.is_empty() {
+        *schemes = VguiSchemes::load(sp);
+        *loc = VguiLocalization::load(sp, "russian");
+    }
+    *icons = load_or_fallback_vgui_icons(sp, &mut images);
+}
+
+fn load_or_fallback_vgui_icons(sp: &VguiSearchPaths, images: &mut Assets<Image>) -> VguiIcons {
+    VguiIcons {
+        steam_icon: vdf::load_vgui_tga("resource/icon_steam.tga", sp, images)
+            .or_else(|| Some(images.add(make_procedural_steam_icon()))),
+        close_icon: vdf::load_vgui_tga("resource/icon_close.tga", sp, images)
+            .or_else(|| Some(images.add(make_procedural_close_icon()))),
+        resizer_icon: vdf::load_vgui_tga("resource/icon_resizer.tga", sp, images)
+            .or_else(|| Some(images.add(make_procedural_resizer_icon()))),
+        up_icon: vdf::load_vgui_tga("resource/icon_up.tga", sp, images)
+            .or_else(|| Some(images.add(make_procedural_arrow_icon(true)))),
+        down_icon: vdf::load_vgui_tga("resource/icon_down.tga", sp, images)
+            .or_else(|| Some(images.add(make_procedural_arrow_icon(false)))),
+    }
+}
+
+fn make_rgba_icon_image(width: u32, height: u32, rgba: Vec<u8>) -> Image {
+    use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
+    use bevy::render::render_asset::RenderAssetUsages;
+    use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+
+    let mut img = Image::new(
+        Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        rgba,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::default(),
+    );
+    img.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+        address_mode_u: ImageAddressMode::ClampToEdge,
+        address_mode_v: ImageAddressMode::ClampToEdge,
+        address_mode_w: ImageAddressMode::ClampToEdge,
+        mag_filter: ImageFilterMode::Nearest,
+        min_filter: ImageFilterMode::Nearest,
+        ..default()
+    });
+    img
+}
+
+fn set_px(buf: &mut [u8], w: usize, x: usize, y: usize, color: [u8; 4]) {
+    if x < w && y * w + x < buf.len() / 4 {
+        let idx = (y * w + x) * 4;
+        buf[idx..idx + 4].copy_from_slice(&color);
+    }
+}
+
+/// Generates a crisp 12x12 `X` close icon fallback.
+#[must_use]
+pub fn make_procedural_close_icon() -> Image {
+    let w = 12usize;
+    let mut buf = vec![0u8; w * w * 4];
+    let fg = [216, 222, 211, 255];
+    for i in 2..=9 {
+        set_px(&mut buf, w, i, i, fg);
+        set_px(&mut buf, w, i + 1, i, fg);
+        set_px(&mut buf, w, w - 1 - i, i, fg);
+        set_px(&mut buf, w, w - 2 - i, i, fg);
+    }
+    make_rgba_icon_image(12, 12, buf)
+}
+
+/// Generates a crisp 12x12 bottom-right resize grip icon fallback.
+#[must_use]
+pub fn make_procedural_resizer_icon() -> Image {
+    let w = 12usize;
+    let mut buf = vec![0u8; w * w * 4];
+    let hi = [216, 222, 211, 255];
+    let sh = [40, 46, 34, 255];
+    for d in [3usize, 6, 9] {
+        for k in 0..=d {
+            let x = 11 - k;
+            let y = 11 - (d - k);
+            set_px(&mut buf, w, x, y, hi);
+            if x > 0 {
+                set_px(&mut buf, w, x - 1, y, sh);
+            }
+        }
+    }
+    make_rgba_icon_image(12, 12, buf)
+}
+
+/// Generates a crisp 12x12 up/down scrollbar arrow icon fallback.
+#[must_use]
+pub fn make_procedural_arrow_icon(up: bool) -> Image {
+    let w = 12usize;
+    let mut buf = vec![0u8; w * w * 4];
+    let fg = [216, 222, 211, 255];
+    for row in 0..4usize {
+        let y = if up { 4 + row } else { 7 - row };
+        for x in (5 - row)..=(6 + row) {
+            set_px(&mut buf, w, x, y, fg);
+        }
+    }
+    make_rgba_icon_image(12, 12, buf)
+}
+
+/// Generates a crisp 16x16 VGUI2 titlebar emblem fallback.
+#[must_use]
+pub fn make_procedural_steam_icon() -> Image {
+    let w = 16usize;
+    let mut buf = vec![0u8; w * w * 4];
+    let fg = [216, 222, 211, 255];
+    for y in 3..=12 {
+        for x in 3..=12 {
+            if x == 3
+                || x == 12
+                || y == 3
+                || y == 12
+                || ((6..=9).contains(&x) && (6..=9).contains(&y))
+            {
+                set_px(&mut buf, w, x, y, fg);
+            }
+        }
+    }
+    make_rgba_icon_image(16, 16, buf)
+}
+
+/// Returns the entity of the topmost visible window whose `(left, top, width, height)`
+/// rectangle contains `cursor`, breaking ties by highest `GlobalZIndex`.
+pub fn find_topmost_window_at_cursor<'a>(
+    cursor: Vec2,
+    windows: impl Iterator<Item = (Entity, &'a Node, Visibility, i32)>,
+) -> Option<Entity> {
+    let mut best: Option<(Entity, i32)> = None;
+    for (ent, node, vis, z) in windows {
+        if vis == Visibility::Hidden {
+            continue;
+        }
+        let (Val::Px(l), Val::Px(t), Val::Px(w), Val::Px(h)) =
+            (node.left, node.top, node.width, node.height)
+        else {
+            continue;
+        };
+        if cursor.x >= l
+            && cursor.x <= l + w
+            && cursor.y >= t
+            && cursor.y <= t + h
+            && best.is_none_or(|(_, bz)| z >= bz)
+        {
+            best = Some((ent, z));
+        }
+    }
+    best.map(|(e, _)| e)
+}
+
+fn bring_newly_shown_windows_to_front_system(
+    mut z_order: ResMut<VguiWindowZOrder>,
+    mut win_q: Query<(&Visibility, &mut VguiDraggableWindow, &mut GlobalZIndex)>,
+) {
+    for (vis, mut drag, mut gz) in &mut win_q {
+        let is_visible = *vis != Visibility::Hidden;
+        if is_visible && !drag.prev_visible {
+            z_order.next_z += 1;
+            gz.0 = z_order.next_z;
+        }
+        drag.prev_visible = is_visible;
+    }
+}
+
+fn vgui_click_to_front_system(
+    mouse: Res<ButtonInput<MouseButton>>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    mut z_order: ResMut<VguiWindowZOrder>,
+    mut win_q: Query<(Entity, &Node, &Visibility, &mut GlobalZIndex), With<VguiDraggableWindow>>,
+) {
+    if !mouse.just_pressed(MouseButton::Left) {
+        return;
+    }
+    let Ok(win) = windows.get_single() else {
         return;
     };
-    *schemes = VguiSchemes::load(sp);
-    *loc = VguiLocalization::load(sp, "russian");
-    *icons = VguiIcons {
-        steam_icon: vdf::load_vgui_tga("resource/icon_steam.tga", sp, &mut images),
-        close_icon: vdf::load_vgui_tga("resource/icon_close.tga", sp, &mut images),
-        resizer_icon: vdf::load_vgui_tga("resource/icon_resizer.tga", sp, &mut images),
-        up_icon: vdf::load_vgui_tga("resource/icon_up.tga", sp, &mut images),
-        down_icon: vdf::load_vgui_tga("resource/icon_down.tga", sp, &mut images),
+    let Some(cursor) = win.cursor_position() else {
+        return;
     };
+    if let Some(top_entity) =
+        find_topmost_window_at_cursor(cursor, win_q.iter().map(|(e, n, v, gz)| (e, n, *v, gz.0)))
+        && let Ok((_, _, _, mut gz)) = win_q.get_mut(top_entity)
+    {
+        z_order.next_z += 1;
+        gz.0 = z_order.next_z;
+    }
 }
 
 /// Magnetic VGUI2 window snapping distance in pixels (`CFrame::OnMove`).
@@ -911,5 +1107,155 @@ mod tests {
                 "Scoreboard must remain hidden while Esc GameMenu is open"
             );
         }
+    }
+
+    #[test]
+    fn test_click_to_front_and_show_brings_window_to_top_z_order() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        app.init_resource::<ButtonInput<KeyCode>>();
+        app.init_resource::<ButtonInput<MouseButton>>();
+        app.init_resource::<Assets<Image>>();
+        app.add_plugins(Vgui2Plugin);
+        app.update();
+
+        // Open Options and ServerBrowser; both transition Hidden -> Inherited and get Z > 120.
+        {
+            let mut d = app.world_mut().resource_mut::<VguiDialogState>();
+            d.options_open = true;
+        }
+        app.update();
+
+        let z_after_options = {
+            let mut q = app.world_mut().query::<(&VguiWindowKind, &GlobalZIndex)>();
+            q.iter(app.world())
+                .find(|(k, _)| **k == VguiWindowKind::Options)
+                .map(|(_, gz)| gz.0)
+                .unwrap()
+        };
+        assert!(z_after_options > 120);
+
+        // Now open CreateGame; it must receive a higher GlobalZIndex than Options.
+        {
+            let mut d = app.world_mut().resource_mut::<VguiDialogState>();
+            d.create_game_open = true;
+        }
+        app.update();
+
+        let z_create = {
+            let mut q = app.world_mut().query::<(&VguiWindowKind, &GlobalZIndex)>();
+            q.iter(app.world())
+                .find(|(k, _)| **k == VguiWindowKind::CreateGame)
+                .map(|(_, gz)| gz.0)
+                .unwrap()
+        };
+        assert!(z_create > z_after_options);
+
+        // Verify find_topmost_window_at_cursor picks the highest Z window when overlapping.
+        let mut q = app
+            .world_mut()
+            .query::<(Entity, &Node, &Visibility, &GlobalZIndex)>();
+        let top = find_topmost_window_at_cursor(
+            Vec2::new(200.0, 150.0),
+            q.iter(app.world()).map(|(e, n, v, gz)| (e, n, *v, gz.0)),
+        );
+        let create_ent = {
+            let mut q2 = app.world_mut().query::<(Entity, &VguiWindowKind)>();
+            q2.iter(app.world())
+                .find(|(_, k)| **k == VguiWindowKind::CreateGame)
+                .map(|(e, _)| e)
+                .unwrap()
+        };
+        assert_eq!(top, Some(create_ent));
+    }
+
+    #[test]
+    fn test_procedural_close_icon_fallback_populated_without_game_files() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        app.init_resource::<ButtonInput<KeyCode>>();
+        app.init_resource::<ButtonInput<MouseButton>>();
+        app.init_resource::<Assets<Image>>();
+        app.add_plugins(Vgui2Plugin);
+        app.update();
+
+        let icons = app.world().resource::<VguiIcons>();
+        assert!(
+            icons.close_icon.is_some(),
+            "close_icon must have procedural fallback"
+        );
+        assert!(
+            icons.steam_icon.is_some(),
+            "steam_icon must have procedural fallback"
+        );
+        assert!(
+            icons.resizer_icon.is_some(),
+            "resizer_icon must have procedural fallback"
+        );
+        assert!(
+            icons.up_icon.is_some(),
+            "up_icon must have procedural fallback"
+        );
+        assert!(
+            icons.down_icon.is_some(),
+            "down_icon must have procedural fallback"
+        );
+
+        let images = app.world().resource::<Assets<Image>>();
+        let close_img = images.get(icons.close_icon.as_ref().unwrap()).unwrap();
+        assert_eq!(close_img.width(), 12);
+        assert_eq!(close_img.height(), 12);
+    }
+
+    #[test]
+    fn test_background_layout_reactive_reload_on_search_paths_change() {
+        let tmp = std::env::temp_dir().join("goldsrchub_vgui2_bg_test");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join("resource/background")).unwrap();
+
+        // Write minimal valid 2x2 uncompressed 32-bit TGA tile
+        let mut tga = vec![0u8; 18 + 2 * 2 * 4];
+        tga[2] = 2; // uncompressed true-color
+        tga[12] = 2; // width = 2
+        tga[14] = 2; // height = 2
+        tga[16] = 32; // bpp = 32
+        std::fs::write(tmp.join("resource/background/800_1_a_loading.tga"), &tga).unwrap();
+        std::fs::write(
+            tmp.join("resource/BackgroundLayout.txt"),
+            "resolution 800 600\nresource/background/800_1_a_loading.tga scaled 0 0\n",
+        )
+        .unwrap();
+
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        app.init_resource::<ButtonInput<KeyCode>>();
+        app.init_resource::<ButtonInput<MouseButton>>();
+        app.init_resource::<Assets<Image>>();
+        app.add_plugins(Vgui2Plugin);
+        app.update();
+
+        // Initially no tiles spawned
+        let count_before = app
+            .world_mut()
+            .query::<&game_menu::VguiBackgroundTile>()
+            .iter(app.world())
+            .count();
+        assert_eq!(count_before, 0);
+
+        // Populate VguiSearchPaths -> reactive sync_background_layout_system spawns tile
+        app.world_mut()
+            .resource_mut::<VguiSearchPaths>()
+            .0
+            .push(tmp.clone());
+        app.update();
+
+        let count_after = app
+            .world_mut()
+            .query::<&game_menu::VguiBackgroundTile>()
+            .iter(app.world())
+            .count();
+        assert_eq!(count_after, 1);
+
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

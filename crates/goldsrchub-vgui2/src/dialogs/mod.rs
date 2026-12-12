@@ -64,6 +64,7 @@ pub struct VguiDialogsModel {
     pub create_max_players_text: String,
     pub create_password: String,
     pub create_sv_lan: bool,
+    pub create_bot_flags: u16,
     // Server Browser
     pub browser_tab: ServerBrowserTab,
     pub browser_servers: Vec<ServerEntry>,
@@ -102,6 +103,7 @@ impl Default for VguiDialogsModel {
             create_max_players_text: "16".to_string(),
             create_password: String::new(),
             create_sv_lan: true,
+            create_bot_flags: 0x07FF,
             browser_tab: ServerBrowserTab::Internet,
             browser_servers: default_sample_servers(),
             selected_server_idx: Some(0),
@@ -134,6 +136,7 @@ pub enum DialogButtonAction {
     ToggleEnableBots,
     SelectBotDifficulty(usize),
     ToggleLan,
+    ToggleBotFlag(u8),
     StartNewGame,
     CancelCreateGame,
     // Server Browser
@@ -194,7 +197,6 @@ pub(super) fn spawn_vgui_dialog_shell(
     resizable: bool,
 ) -> (Entity, Entity) {
     let tracker = &schemes.tracker;
-    let win_bg = tracker.color("WindowBgColor", Color::srgba_u8(62, 70, 55, 255));
     let ctrl_bg = tracker.color("ControlBG", Color::srgba_u8(76, 88, 68, 255));
     let bright = tracker.color("BorderBright", Color::srgba_u8(136, 145, 128, 255));
     let dark = tracker.color("BorderDark", Color::srgba_u8(40, 46, 34, 255));
@@ -257,8 +259,8 @@ pub(super) fn spawn_vgui_dialog_shell(
                     VguiSteamIconSlot,
                     ImageNode::default(),
                     Node {
-                        width: Val::Px(14.0),
-                        height: Val::Px(14.0),
+                        width: Val::Px(16.0),
+                        height: Val::Px(16.0),
                         ..default()
                     },
                     Visibility::Hidden,
@@ -290,10 +292,13 @@ pub(super) fn spawn_vgui_dialog_shell(
                 spawn_vgui_bevel_borders(btn, bright, dark);
                 btn.spawn((
                     VguiCloseIconSlot,
-                    ImageNode::default(),
+                    ImageNode {
+                        color: Color::srgb(2.2, 2.2, 2.2),
+                        ..default()
+                    },
                     Node {
-                        width: Val::Px(12.0),
-                        height: Val::Px(12.0),
+                        width: Val::Px(16.0),
+                        height: Val::Px(16.0),
                         ..default()
                     },
                     Visibility::Hidden,
@@ -301,22 +306,19 @@ pub(super) fn spawn_vgui_dialog_shell(
             });
         });
 
-        // Inner body container (inset border)
+        // Inner body container (transparent over Frame ControlBG, 0 row_gap so tabs fuse into PropertySheet)
         body_slot = win
             .spawn((
                 Node {
                     width: Val::Percent(100.0),
                     flex_grow: 1.0,
                     flex_direction: FlexDirection::Column,
-                    padding: UiRect::all(Val::Px(8.0)),
-                    row_gap: Val::Px(6.0),
+                    padding: UiRect::ZERO,
+                    row_gap: Val::Px(0.0),
                     ..default()
                 },
-                BackgroundColor(win_bg),
+                BackgroundColor(Color::NONE),
             ))
-            .with_children(|body| {
-                spawn_vgui_bevel_borders(body, dark, bright);
-            })
             .id();
 
         if resizable {
@@ -399,6 +401,7 @@ pub(super) fn spawn_dialog_button(
 pub fn spawn_vgui_dialogs_system(
     mut commands: Commands,
     schemes: Res<VguiSchemes>,
+    loc: Res<crate::vdf::VguiLocalization>,
     fonts_opt: Option<Res<VguiFontResources>>,
     search_paths: Option<Res<VguiSearchPaths>>,
 ) {
@@ -415,9 +418,16 @@ pub fn spawn_vgui_dialogs_system(
     }
     commands.insert_resource(model);
 
-    options::spawn_options_dialog(&mut commands, &schemes, font.clone());
-    create_game::spawn_create_game_dialog(&mut commands, &schemes, font.clone());
-    server_browser::spawn_server_browser_dialog(&mut commands, &schemes, font.clone());
+    let sp_ref = search_paths.as_deref();
+    options::spawn_options_dialog(&mut commands, &schemes, &loc, sp_ref, font.clone());
+    create_game::spawn_create_game_dialog(&mut commands, &schemes, &loc, sp_ref, font.clone());
+    server_browser::spawn_server_browser_dialog(
+        &mut commands,
+        &schemes,
+        &loc,
+        sp_ref,
+        font.clone(),
+    );
     player_list::spawn_player_list_dialog(&mut commands, &schemes, font);
 }
 
@@ -921,6 +931,7 @@ pub fn sync_vgui_dialog_widgets_system(
             CheckStateKey::VoiceEnable => model.voice_enabled,
             CheckStateKey::CreateEnableBots => model.create_bots_enabled,
             CheckStateKey::CreateSvLan => model.create_sv_lan,
+            CheckStateKey::BotFlag(bit) => (model.create_bot_flags & (1u16 << bit)) != 0,
             CheckStateKey::ServerFilterNonEmpty => model.filter_non_empty,
         };
         let mark = if checked { "x" } else { "" };

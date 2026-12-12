@@ -8,7 +8,7 @@ use crate::scheme::VguiSchemes;
 use crate::{VguiDownIconSlot, VguiUpIconSlot, spawn_vgui_bevel_borders};
 
 #[derive(Debug, Clone, Copy)]
-pub(super) struct TrackerColors {
+pub(crate) struct TrackerColors {
     pub win_bg: Color,
     pub ctrl_bg: Color,
     pub armed_bg: Color,
@@ -21,7 +21,7 @@ pub(super) struct TrackerColors {
 }
 
 impl TrackerColors {
-    pub fn from_schemes(schemes: &VguiSchemes) -> Self {
+    pub(crate) fn from_schemes(schemes: &VguiSchemes) -> Self {
         let t = &schemes.tracker;
         Self {
             win_bg: t.color("WindowBgColor", Color::srgba_u8(62, 70, 55, 255)),
@@ -73,6 +73,7 @@ pub enum CheckStateKey {
     VoiceEnable,
     CreateEnableBots,
     CreateSvLan,
+    BotFlag(u8),
     ServerFilterNonEmpty,
 }
 
@@ -291,6 +292,7 @@ pub(super) fn spawn_check_button(
         });
 }
 
+#[allow(dead_code)]
 pub(super) fn spawn_radio_button(
     parent: &mut ChildBuilder,
     c: &TrackerColors,
@@ -352,6 +354,7 @@ pub(super) fn spawn_radio_button(
         });
 }
 
+#[allow(dead_code)]
 pub(super) fn spawn_text_entry_row(
     parent: &mut ChildBuilder,
     c: &TrackerColors,
@@ -409,6 +412,7 @@ pub(super) fn spawn_text_entry_row(
         });
 }
 
+#[allow(dead_code)]
 pub(super) fn spawn_combo_box_row(
     parent: &mut ChildBuilder,
     c: &TrackerColors,
@@ -494,6 +498,7 @@ pub(super) fn spawn_combo_box_row(
 }
 
 #[allow(clippy::too_many_arguments)]
+#[allow(dead_code)]
 pub(super) fn spawn_slider_row(
     parent: &mut ChildBuilder,
     c: &TrackerColors,

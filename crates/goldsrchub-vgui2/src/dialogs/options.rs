@@ -4,12 +4,15 @@ use bevy::prelude::*;
 
 use super::widgets::{
     CheckStateKey, SelectableRowKind, SliderKey, TabGroup, TextFieldKey, TrackerColors,
-    VguiSelectableRow, VguiTabPane, spawn_check_button, spawn_combo_box_row, spawn_scrollbar_track,
-    spawn_slider_row, spawn_tab_strip, spawn_text_entry_row,
+    VguiSelectableRow, VguiTabPane, spawn_scrollbar_track, spawn_tab_strip,
 };
 use super::{DialogButtonAction, VguiDialogsModel, spawn_dialog_button, spawn_vgui_dialog_shell};
-use crate::contracts::{BindChangeEvent, LiveCvarView, VguiDialogState};
+use crate::contracts::{BindChangeEvent, LiveCvarView, VguiDialogState, VguiSearchPaths};
+use crate::res_engine::{
+    ResControlBinding, load_res_controls_or_fallback, spawn_res_page_controls,
+};
 use crate::scheme::VguiSchemes;
+use crate::vdf::VguiLocalization;
 use crate::{VguiWindowKind, spawn_vgui_bevel_borders};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -162,6 +165,8 @@ pub(super) fn default_cs16_bind_rows() -> Vec<KeyBindRowState> {
 pub(super) fn spawn_options_dialog(
     commands: &mut Commands,
     schemes: &VguiSchemes,
+    loc: &VguiLocalization,
+    search_paths: Option<&VguiSearchPaths>,
     font: Handle<Font>,
 ) {
     let c = TrackerColors::from_schemes(schemes);
@@ -170,16 +175,22 @@ pub(super) fn spawn_options_dialog(
         schemes,
         font.clone(),
         VguiWindowKind::Options,
-        "Настройки",
+        loc.resolve("#GameUI_Options"),
         Vec2::new(140.0, 90.0),
-        Vec2::new(560.0, 430.0),
-        Vec2::new(560.0, 430.0),
+        Vec2::new(599.0, 466.0),
+        Vec2::new(599.0, 466.0),
         94,
         false,
     );
     commands.entity(opt_root).insert(VguiOptionsDialogRoot);
 
     let bind_count = default_cs16_bind_rows().len();
+    let mp_specs =
+        load_res_controls_or_fallback("resource/OptionsSubMultiplayer.res", search_paths);
+    let mouse_specs = load_res_controls_or_fallback("resource/OptionsSubMouse.res", search_paths);
+    let audio_specs = load_res_controls_or_fallback("resource/OptionsSubAudio.res", search_paths);
+    let video_specs = load_res_controls_or_fallback("resource/OptionsSubVideo.res", search_paths);
+    let voice_specs = load_res_controls_or_fallback("resource/OptionsSubVoice.res", search_paths);
 
     commands.entity(opt_body).with_children(|body| {
         spawn_tab_strip(
@@ -188,12 +199,12 @@ pub(super) fn spawn_options_dialog(
             &font,
             TabGroup::Options,
             &[
-                "Мультиплеер",
-                "Клавиатура",
-                "Мышь",
-                "Звук",
-                "Видео",
-                "Голос",
+                loc.resolve("#GameUI_Multiplayer"),
+                loc.resolve("#GameUI_Keyboard"),
+                loc.resolve("#GameUI_Mouse"),
+                loc.resolve("#GameUI_Audio"),
+                loc.resolve("#GameUI_Video"),
+                loc.resolve("#GameUI_Voice"),
             ],
         );
 
@@ -203,7 +214,7 @@ pub(super) fn spawn_options_dialog(
                 width: Val::Percent(100.0),
                 flex_grow: 1.0,
                 flex_direction: FlexDirection::Column,
-                padding: UiRect::all(Val::Px(12.0)),
+                padding: UiRect::all(Val::Px(8.0)),
                 ..default()
             },
             BackgroundColor(c.ctrl_bg),
@@ -211,7 +222,7 @@ pub(super) fn spawn_options_dialog(
         .with_children(|sheet| {
             spawn_vgui_bevel_borders(sheet, c.bright, c.dark);
 
-            // Tab 0: Мультиплеер
+            // Tab 0: Мультиплеер (OptionsSubMultiplayer.res)
             sheet
                 .spawn((
                     VguiTabPane {
@@ -219,46 +230,46 @@ pub(super) fn spawn_options_dialog(
                         index: 0,
                     },
                     Node {
-                        width: Val::Percent(100.0),
-                        flex_direction: FlexDirection::Column,
-                        row_gap: Val::Px(12.0),
+                        width: Val::Px(528.0),
+                        height: Val::Px(326.0),
                         ..default()
                     },
                 ))
                 .with_children(|tab| {
-                    spawn_text_entry_row(
+                    let use_specs = if mp_specs
+                        .iter()
+                        .any(|s| s.field_name == "NameEntry" || s.field_name == "PlayerNameEntry")
+                    {
+                        mp_specs.clone()
+                    } else {
+                        load_res_controls_or_fallback("resource/OptionsSubMultiplayer.res", None)
+                    };
+                    spawn_res_page_controls(
                         tab,
+                        &use_specs,
+                        Vec2::new(528.0, 326.0),
                         &c,
                         &font,
-                        "Имя игрока",
-                        TextFieldKey::OptionsPlayerName,
-                        true,
-                        220.0,
-                    );
-                    spawn_combo_box_row(
-                        tab,
-                        &c,
-                        &font,
-                        "Размер прицела",
-                        TextFieldKey::ComboCrosshairSize,
-                        DialogButtonAction::CycleCrosshairSize,
-                        220.0,
-                    );
-                    spawn_check_button(
-                        tab,
-                        &c,
-                        &font,
-                        "Прозрачный прицел",
-                        CheckStateKey::CrosshairTranslucent,
-                        DialogButtonAction::ToggleCrosshairTranslucent,
-                    );
-                    spawn_check_button(
-                        tab,
-                        &c,
-                        &font,
-                        "Оружие в правой руке",
-                        CheckStateKey::RightHand,
-                        DialogButtonAction::ToggleRightHand,
+                        loc,
+                        |spec| match spec.field_name.as_str() {
+                            "PlayerNameEntry" | "NameEntry" => ResControlBinding::TextEntry {
+                                key: TextFieldKey::OptionsPlayerName,
+                                editable: true,
+                            },
+                            "CrosshairSizeCombo" => ResControlBinding::ComboBox {
+                                key: TextFieldKey::ComboCrosshairSize,
+                                action: DialogButtonAction::CycleCrosshairSize,
+                            },
+                            "CrosshairTranslucent" => ResControlBinding::CheckButton {
+                                key: CheckStateKey::CrosshairTranslucent,
+                                action: DialogButtonAction::ToggleCrosshairTranslucent,
+                            },
+                            "RightHandCheck" => ResControlBinding::CheckButton {
+                                key: CheckStateKey::RightHand,
+                                action: DialogButtonAction::ToggleRightHand,
+                            },
+                            _ => ResControlBinding::Static,
+                        },
                     );
                 });
 
@@ -431,7 +442,7 @@ pub(super) fn spawn_options_dialog(
                     });
                 });
 
-            // Tab 2: Мышь
+            // Tab 2: Мышь (OptionsSubMouse.res)
             sheet
                 .spawn((
                     VguiTabPane {
@@ -439,41 +450,47 @@ pub(super) fn spawn_options_dialog(
                         index: 2,
                     },
                     Node {
-                        width: Val::Percent(100.0),
-                        flex_direction: FlexDirection::Column,
-                        row_gap: Val::Px(12.0),
+                        width: Val::Px(528.0),
+                        height: Val::Px(326.0),
                         ..default()
                     },
                 ))
                 .with_children(|tab| {
-                    spawn_slider_row(
+                    let use_specs = if mouse_specs
+                        .iter()
+                        .any(|s| s.field_name == "SensitivitySlider")
+                    {
+                        mouse_specs.clone()
+                    } else {
+                        load_res_controls_or_fallback("resource/OptionsSubMouse.res", None)
+                    };
+                    spawn_res_page_controls(
                         tab,
+                        &use_specs,
+                        Vec2::new(528.0, 326.0),
                         &c,
                         &font,
-                        "Чувствительность мыши",
-                        SliderKey::Sensitivity,
-                        0.2,
-                        20.0,
-                    );
-                    spawn_check_button(
-                        tab,
-                        &c,
-                        &font,
-                        "Прямой ввод мыши (Raw Input)",
-                        CheckStateKey::RawInput,
-                        DialogButtonAction::ToggleRawInput,
-                    );
-                    spawn_check_button(
-                        tab,
-                        &c,
-                        &font,
-                        "Фильтрация мыши (m_filter)",
-                        CheckStateKey::MouseFilter,
-                        DialogButtonAction::ToggleMouseFilter,
+                        loc,
+                        |spec| match spec.field_name.as_str() {
+                            "MouseFilter" => ResControlBinding::CheckButton {
+                                key: CheckStateKey::MouseFilter,
+                                action: DialogButtonAction::ToggleMouseFilter,
+                            },
+                            "RawInput" => ResControlBinding::CheckButton {
+                                key: CheckStateKey::RawInput,
+                                action: DialogButtonAction::ToggleRawInput,
+                            },
+                            "SensitivitySlider" | "Sensitivity" => ResControlBinding::Slider {
+                                key: SliderKey::Sensitivity,
+                                min: 0.2,
+                                max: 20.0,
+                            },
+                            _ => ResControlBinding::Static,
+                        },
                     );
                 });
 
-            // Tab 3: Звук
+            // Tab 3: Звук (OptionsSubAudio.res)
             sheet
                 .spawn((
                     VguiTabPane {
@@ -481,34 +498,37 @@ pub(super) fn spawn_options_dialog(
                         index: 3,
                     },
                     Node {
-                        width: Val::Percent(100.0),
-                        flex_direction: FlexDirection::Column,
-                        row_gap: Val::Px(14.0),
+                        width: Val::Px(528.0),
+                        height: Val::Px(326.0),
                         ..default()
                     },
                 ))
                 .with_children(|tab| {
-                    spawn_slider_row(
+                    spawn_res_page_controls(
                         tab,
+                        &audio_specs,
+                        Vec2::new(528.0, 326.0),
                         &c,
                         &font,
-                        "Громкость эффектов",
-                        SliderKey::Volume,
-                        0.0,
-                        1.0,
-                    );
-                    spawn_slider_row(
-                        tab,
-                        &c,
-                        &font,
-                        "Громкость музыки MP3",
-                        SliderKey::MusicVolume,
-                        0.0,
-                        1.0,
+                        loc,
+                        |spec| match spec.field_name.as_str() {
+                            "SFX Slider" => ResControlBinding::Slider {
+                                key: SliderKey::Volume,
+                                min: 0.0,
+                                max: 1.0,
+                            },
+                            "MP3 Volume" => ResControlBinding::Slider {
+                                key: SliderKey::MusicVolume,
+                                min: 0.0,
+                                max: 1.0,
+                            },
+                            _ if spec.control_name == "CheckButton" => ResControlBinding::Skip,
+                            _ => ResControlBinding::Static,
+                        },
                     );
                 });
 
-            // Tab 4: Видео
+            // Tab 4: Видео (OptionsSubVideo.res)
             sheet
                 .spawn((
                     VguiTabPane {
@@ -516,34 +536,47 @@ pub(super) fn spawn_options_dialog(
                         index: 4,
                     },
                     Node {
-                        width: Val::Percent(100.0),
-                        flex_direction: FlexDirection::Column,
-                        row_gap: Val::Px(12.0),
+                        width: Val::Px(528.0),
+                        height: Val::Px(326.0),
                         ..default()
                     },
                 ))
                 .with_children(|tab| {
-                    spawn_combo_box_row(
+                    let use_specs = if video_specs
+                        .iter()
+                        .any(|s| s.field_name == "ResolutionCombo")
+                    {
+                        video_specs.clone()
+                    } else {
+                        load_res_controls_or_fallback("resource/OptionsSubVideo.res", None)
+                    };
+                    spawn_res_page_controls(
                         tab,
+                        &use_specs,
+                        Vec2::new(528.0, 326.0),
                         &c,
                         &font,
-                        "Разрешение",
-                        TextFieldKey::ComboResolution,
-                        DialogButtonAction::CycleResolution,
-                        200.0,
+                        loc,
+                        |spec| match spec.field_name.as_str() {
+                            "ResolutionCombo" => ResControlBinding::ComboBox {
+                                key: TextFieldKey::ComboResolution,
+                                action: DialogButtonAction::CycleResolution,
+                            },
+                            "WindowedCheck" => ResControlBinding::CheckButton {
+                                key: CheckStateKey::Fullscreen,
+                                action: DialogButtonAction::ToggleFullscreen,
+                            },
+                            "GammaSlider" => ResControlBinding::Slider {
+                                key: SliderKey::Gamma,
+                                min: 0.5,
+                                max: 3.0,
+                            },
+                            _ => ResControlBinding::Static,
+                        },
                     );
-                    spawn_check_button(
-                        tab,
-                        &c,
-                        &font,
-                        "Полноэкранный режим",
-                        CheckStateKey::Fullscreen,
-                        DialogButtonAction::ToggleFullscreen,
-                    );
-                    spawn_slider_row(tab, &c, &font, "Гамма", SliderKey::Gamma, 0.5, 3.0);
                 });
 
-            // Tab 5: Голос
+            // Tab 5: Голос (OptionsSubVoice.res)
             sheet
                 .spawn((
                     VguiTabPane {
@@ -551,29 +584,39 @@ pub(super) fn spawn_options_dialog(
                         index: 5,
                     },
                     Node {
-                        width: Val::Percent(100.0),
-                        flex_direction: FlexDirection::Column,
-                        row_gap: Val::Px(12.0),
+                        width: Val::Px(528.0),
+                        height: Val::Px(326.0),
                         ..default()
                     },
                 ))
                 .with_children(|tab| {
-                    spawn_check_button(
+                    let use_specs = if voice_specs
+                        .iter()
+                        .any(|s| s.field_name == "VoiceEnableCheck")
+                    {
+                        voice_specs.clone()
+                    } else {
+                        load_res_controls_or_fallback("resource/OptionsSubVoice.res", None)
+                    };
+                    spawn_res_page_controls(
                         tab,
+                        &use_specs,
+                        Vec2::new(528.0, 326.0),
                         &c,
                         &font,
-                        "Включить голосовой чат",
-                        CheckStateKey::VoiceEnable,
-                        DialogButtonAction::ToggleVoiceEnable,
-                    );
-                    spawn_slider_row(
-                        tab,
-                        &c,
-                        &font,
-                        "Громкость приема",
-                        SliderKey::VoiceReceive,
-                        0.0,
-                        1.0,
+                        loc,
+                        |spec| match spec.field_name.as_str() {
+                            "VoiceEnableCheck" => ResControlBinding::CheckButton {
+                                key: CheckStateKey::VoiceEnable,
+                                action: DialogButtonAction::ToggleVoiceEnable,
+                            },
+                            "VoiceReceiveSlider" => ResControlBinding::Slider {
+                                key: SliderKey::VoiceReceive,
+                                min: 0.0,
+                                max: 1.0,
+                            },
+                            _ => ResControlBinding::Static,
+                        },
                     );
                 });
         });
