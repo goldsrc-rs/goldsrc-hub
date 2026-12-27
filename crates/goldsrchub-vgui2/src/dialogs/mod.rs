@@ -36,10 +36,11 @@ pub use server_browser::{
 use options::default_cs16_bind_rows;
 use server_browser::{default_sample_servers, filtered_servers};
 use widgets::{
-    CheckStateKey, SelectableRowKind, SliderKey, TabGroup, TextFieldKey, TrackerColors,
-    VguiCheckBox, VguiCheckMark, VguiRadioButton, VguiRadioDot, VguiSelectableRow,
-    VguiSliderReadout, VguiSliderThumb, VguiSliderTrack, VguiTabButton, VguiTabPane, VguiTextEntry,
-    VguiTextEntryLabel,
+    CheckStateKey, MAX_COMBO_VISIBLE_ROWS, SelectableRowKind, SliderKey, TabGroup, TextFieldKey,
+    TrackerColors, VguiCheckBox, VguiCheckMark, VguiComboBoxAnchor, VguiComboDropdownItem,
+    VguiComboDropdownItemLabel, VguiComboDropdownOverlay, VguiRadioButton, VguiRadioDot,
+    VguiSelectableRow, VguiSliderReadout, VguiSliderThumb, VguiSliderTrack, VguiTabButton,
+    VguiTabPane, VguiTextEntry, VguiTextEntryLabel,
 };
 
 #[allow(clippy::struct_excessive_bools)]
@@ -75,6 +76,9 @@ pub struct VguiDialogsModel {
     pub muted_player_ids: HashSet<u32>,
     // TextEntry focus
     pub focused_text_field: Option<TextFieldKey>,
+    // Shared floating ComboBox dropdown state
+    pub open_combo: Option<TextFieldKey>,
+    pub combo_scroll: usize,
 }
 
 impl Default for VguiDialogsModel {
@@ -111,6 +115,8 @@ impl Default for VguiDialogsModel {
             selected_player_idx: 0,
             muted_player_ids: HashSet::new(),
             focused_text_field: None,
+            open_combo: None,
+            combo_scroll: 0,
         }
     }
 }
@@ -147,6 +153,8 @@ pub enum DialogButtonAction {
     ToggleFilterNonEmpty,
     ConnectSelectedServer,
     CloseServerBrowser,
+    // Shared ComboBox dropdown
+    ToggleCombo(TextFieldKey),
     // Player List
     ToggleMuteSelectedPlayer,
     ClosePlayerList,
@@ -428,7 +436,136 @@ pub fn spawn_vgui_dialogs_system(
         sp_ref,
         font.clone(),
     );
-    player_list::spawn_player_list_dialog(&mut commands, &schemes, font);
+    player_list::spawn_player_list_dialog(&mut commands, &schemes, font.clone());
+    spawn_combo_dropdown_overlay(&mut commands, &schemes, font);
+}
+
+fn spawn_combo_dropdown_overlay(
+    commands: &mut Commands,
+    schemes: &VguiSchemes,
+    font: Handle<Font>,
+) {
+    let c = TrackerColors::from_schemes(schemes);
+    commands
+        .spawn((
+            VguiComboDropdownOverlay,
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(0.0),
+                top: Val::Px(0.0),
+                width: Val::Px(180.0),
+                flex_direction: FlexDirection::Column,
+                padding: UiRect::all(Val::Px(1.0)),
+                overflow: Overflow::clip(),
+                ..default()
+            },
+            BackgroundColor(c.list_bg),
+            GlobalZIndex(180),
+            Visibility::Hidden,
+        ))
+        .with_children(|pop| {
+            spawn_vgui_bevel_borders(pop, c.dark, c.bright);
+            for row_idx in 0..MAX_COMBO_VISIBLE_ROWS {
+                pop.spawn((
+                    VguiComboDropdownItem {
+                        row_idx,
+                        was_pressed: false,
+                    },
+                    Button,
+                    Node {
+                        width: Val::Percent(100.0),
+                        height: Val::Px(20.0),
+                        padding: UiRect::horizontal(Val::Px(6.0)),
+                        align_items: AlignItems::Center,
+                        overflow: Overflow::clip(),
+                        ..default()
+                    },
+                    BackgroundColor(Color::NONE),
+                ))
+                .with_children(|btn| {
+                    btn.spawn((
+                        VguiComboDropdownItemLabel(row_idx),
+                        Text::new(""),
+                        TextFont {
+                            font: font.clone(),
+                            font_size: 12.0,
+                            font_smoothing: bevy::text::FontSmoothing::None,
+                        },
+                        TextColor(c.text),
+                    ));
+                });
+            }
+        });
+}
+
+fn combo_items_for(key: TextFieldKey, model: &VguiDialogsModel) -> Vec<String> {
+    match key {
+        TextFieldKey::ComboMapName => model.available_maps.clone(),
+        TextFieldKey::ComboResolution => vec![
+            "800 x 600".to_string(),
+            "1024 x 768".to_string(),
+            "1280 x 720".to_string(),
+            "1920 x 1080".to_string(),
+        ],
+        TextFieldKey::ComboCrosshairSize => vec![
+            "Автоматически".to_string(),
+            "Маленький".to_string(),
+            "Средний".to_string(),
+            "Большой".to_string(),
+        ],
+        _ => Vec::new(),
+    }
+}
+
+fn combo_selected_idx(key: TextFieldKey, model: &VguiDialogsModel, cvars: &LiveCvarView) -> usize {
+    match key {
+        TextFieldKey::ComboMapName => model.selected_map_idx,
+        TextFieldKey::ComboResolution => match (cvars.width, cvars.height) {
+            (1024, 768) => 1,
+            (1280, 720) => 2,
+            (1920, 1080) => 3,
+            _ => 0,
+        },
+        TextFieldKey::ComboCrosshairSize => match cvars.cl_crosshair_size.as_str() {
+            "small" => 1,
+            "medium" => 2,
+            "large" => 3,
+            _ => 0,
+        },
+        _ => 0,
+    }
+}
+
+pub(crate) fn apply_combo_selection(
+    key: TextFieldKey,
+    idx: usize,
+    model: &mut VguiDialogsModel,
+    cvars: &mut LiveCvarView,
+) {
+    match key {
+        TextFieldKey::ComboMapName => {
+            if idx < model.available_maps.len() {
+                model.selected_map_idx = idx;
+            }
+        }
+        TextFieldKey::ComboResolution => {
+            (cvars.width, cvars.height) = match idx {
+                1 => (1024, 768),
+                2 => (1280, 720),
+                3 => (1920, 1080),
+                _ => (800, 600),
+            };
+        }
+        TextFieldKey::ComboCrosshairSize => {
+            cvars.cl_crosshair_size = match idx {
+                1 => "small".to_string(),
+                2 => "medium".to_string(),
+                3 => "large".to_string(),
+                _ => "auto".to_string(),
+            };
+        }
+        _ => {}
+    }
 }
 
 #[allow(clippy::struct_field_names)]
@@ -469,6 +606,20 @@ pub struct DialogInteractionQueries<'w, 's> {
             &'static ComputedNode,
         ),
     >,
+    combo_item_q: Query<
+        'w,
+        's,
+        (
+            &'static Interaction,
+            &'static mut VguiComboDropdownItem,
+            &'static mut BackgroundColor,
+        ),
+        (
+            Without<VguiDialogButton>,
+            Without<VguiTabButton>,
+            Without<VguiSelectableRow>,
+        ),
+    >,
 }
 
 fn dispatch_dialog_action(
@@ -480,6 +631,15 @@ fn dispatch_dialog_action(
     map_events: &mut EventWriter<LoadMapRequestEvent>,
     match_vm: &VguiMatchViewModel,
 ) {
+    if let DialogButtonAction::ToggleCombo(key) = action {
+        if model.open_combo == Some(key) {
+            model.open_combo = None;
+        } else {
+            model.open_combo = Some(key);
+            model.combo_scroll = 0;
+        }
+        return;
+    }
     let rem = options::handle_options_action(action, model, cvars, dialogs, bind_events);
     let rem =
         rem.and_then(|a| create_game::handle_create_game_action(a, model, dialogs, map_events));
@@ -558,6 +718,7 @@ pub fn update_vgui_dialogs_system(
     mut bind_events: EventWriter<BindChangeEvent>,
     mut map_events: EventWriter<LoadMapRequestEvent>,
     mut audio_events: EventWriter<VguiAudioEvent>,
+    mut wheel_events: EventReader<bevy::input::mouse::MouseWheel>,
     mut vis_sets: ParamSet<(
         Query<&mut Visibility, With<VguiOptionsDialogRoot>>,
         Query<&mut Visibility, With<VguiCreateGameDialogRoot>>,
@@ -588,7 +749,54 @@ pub fn update_vgui_dialogs_system(
     if !dialogs.any_open() {
         model.capturing_bind_idx = None;
         model.focused_text_field = None;
+        model.open_combo = None;
         return;
+    }
+
+    if let Some(open_key) = model.open_combo {
+        let items = combo_items_for(open_key, &model);
+        let max_scroll = items.len().saturating_sub(MAX_COMBO_VISIBLE_ROWS);
+        for ev in wheel_events.read() {
+            if ev.y < 0.0 {
+                model.combo_scroll = (model.combo_scroll + 1).min(max_scroll);
+            } else if ev.y > 0.0 {
+                model.combo_scroll = model.combo_scroll.saturating_sub(1);
+            }
+        }
+        let selected = combo_selected_idx(open_key, &model, &cvars);
+        for (interaction, mut item, mut bg) in &mut ui.combo_item_q {
+            let abs_idx = model.combo_scroll + item.row_idx;
+            match interaction {
+                Interaction::Pressed => {
+                    if !item.was_pressed {
+                        item.was_pressed = true;
+                        audio_events.send(VguiAudioEvent {
+                            sound_path: "UI/buttonclick.wav".to_string(),
+                        });
+                        apply_combo_selection(open_key, abs_idx, &mut model, &mut cvars);
+                        model.open_combo = None;
+                    }
+                    bg.0 = c.select_bg;
+                }
+                Interaction::Hovered => {
+                    item.was_pressed = false;
+                    bg.0 = c.select_bg;
+                }
+                Interaction::None => {
+                    item.was_pressed = false;
+                    bg.0 = if abs_idx == selected {
+                        c.select_bg
+                    } else {
+                        Color::NONE
+                    };
+                }
+            }
+        }
+    } else {
+        wheel_events.clear();
+        for (_, mut item, _) in &mut ui.combo_item_q {
+            item.was_pressed = false;
+        }
     }
 
     // Key capture for Options Keyboard rebinding
@@ -679,6 +887,7 @@ pub fn update_vgui_dialogs_system(
                         model.browser_tab = ServerBrowserTab::from_index(tab.index);
                     }
                 }
+                model.open_combo = None;
             }
         } else {
             tab.was_pressed = false;
@@ -885,6 +1094,52 @@ pub struct WidgetSyncQueries<'w, 's> {
             Without<VguiKeyBindCell>,
             Without<VguiKeyBindCaptureHint>,
             Without<VguiServerRowCell>,
+            Without<VguiComboDropdownItemLabel>,
+        ),
+    >,
+    combo_overlay_q: Query<
+        'w,
+        's,
+        (&'static mut Node, &'static mut Visibility),
+        (
+            With<VguiComboDropdownOverlay>,
+            Without<VguiTabPane>,
+            Without<VguiSliderThumb>,
+            Without<VguiComboDropdownItem>,
+            Without<VguiRadioDot>,
+        ),
+    >,
+    combo_anchor_q: Query<
+        'w,
+        's,
+        (
+            &'static VguiComboBoxAnchor,
+            &'static GlobalTransform,
+            &'static ComputedNode,
+        ),
+    >,
+    combo_row_q: Query<
+        'w,
+        's,
+        (&'static VguiComboDropdownItem, &'static mut Node),
+        (
+            Without<VguiComboDropdownOverlay>,
+            Without<VguiTabPane>,
+            Without<VguiSliderThumb>,
+        ),
+    >,
+    combo_label_q: Query<
+        'w,
+        's,
+        (&'static VguiComboDropdownItemLabel, &'static mut Text),
+        (
+            Without<VguiCheckMark>,
+            Without<VguiTextEntryLabel>,
+            Without<VguiSliderReadout>,
+            Without<VguiKeyBindCell>,
+            Without<VguiKeyBindCaptureHint>,
+            Without<VguiServerRowCell>,
+            Without<VguiPlayerRowCell>,
         ),
     >,
 }
@@ -899,6 +1154,11 @@ pub fn sync_vgui_dialog_widgets_system(
     mut q: WidgetSyncQueries,
 ) {
     if !dialogs.any_open() {
+        for (_, mut vis) in &mut q.combo_overlay_q {
+            if *vis != Visibility::Hidden {
+                *vis = Visibility::Hidden;
+            }
+        }
         return;
     }
     let c = TrackerColors::from_schemes(&schemes);
@@ -1114,6 +1374,43 @@ pub fn sync_vgui_dialog_widgets_system(
         };
         if **txt != val {
             (**txt) = val;
+        }
+    }
+
+    if let Some(open_key) = model.open_combo {
+        let items = combo_items_for(open_key, &model);
+        let anchor = q.combo_anchor_q.iter().find(|(a, _, _)| a.0 == open_key);
+        for (mut node, mut vis) in &mut q.combo_overlay_q {
+            if let Some((_, gt, computed)) = anchor {
+                let sz = computed.size();
+                node.left = Val::Px(gt.translation().x - sz.x * 0.5);
+                node.top = Val::Px(gt.translation().y + sz.y * 0.5);
+                node.width = Val::Px(sz.x.max(120.0));
+                *vis = Visibility::Inherited;
+            } else {
+                *vis = Visibility::Hidden;
+            }
+        }
+        for (item, mut node) in &mut q.combo_row_q {
+            let abs_idx = model.combo_scroll + item.row_idx;
+            node.display = if abs_idx < items.len() {
+                Display::Flex
+            } else {
+                Display::None
+            };
+        }
+        for (lbl, mut txt) in &mut q.combo_label_q {
+            let abs_idx = model.combo_scroll + lbl.0;
+            let next = items.get(abs_idx).map_or("", String::as_str);
+            if **txt != next {
+                (**txt) = next.to_string();
+            }
+        }
+    } else {
+        for (_, mut vis) in &mut q.combo_overlay_q {
+            if *vis != Visibility::Hidden {
+                *vis = Visibility::Hidden;
+            }
         }
     }
 }

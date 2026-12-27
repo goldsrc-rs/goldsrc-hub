@@ -139,6 +139,27 @@ pub struct VguiSelectableRow {
     pub index: usize,
 }
 
+/// Tags a ComboBox button node so the shared floating dropdown popup can anchor to it.
+#[derive(Component, Debug, Clone, Copy)]
+pub struct VguiComboBoxAnchor(pub TextFieldKey);
+
+/// Root marker for the floating ComboBox dropdown popup overlay.
+#[derive(Component, Debug, Clone, Copy)]
+pub struct VguiComboDropdownOverlay;
+
+/// Pre-allocated clickable row inside [`VguiComboDropdownOverlay`].
+#[derive(Component, Debug, Clone)]
+pub struct VguiComboDropdownItem {
+    pub row_idx: usize,
+    pub was_pressed: bool,
+}
+
+/// Label text inside a [`VguiComboDropdownItem`].
+#[derive(Component, Debug, Clone, Copy)]
+pub struct VguiComboDropdownItemLabel(pub usize);
+
+pub const MAX_COMBO_VISIBLE_ROWS: usize = 10;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SelectableRowKind {
     KeyBind,

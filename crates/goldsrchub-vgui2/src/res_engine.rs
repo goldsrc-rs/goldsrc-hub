@@ -291,6 +291,7 @@ pub(crate) fn spawn_res_page_controls<F>(
                                 action,
                                 was_pressed: false,
                             },
+                            crate::dialogs::widgets::VguiComboBoxAnchor(key),
                             Button,
                             Node {
                                 position_type: PositionType::Absolute,

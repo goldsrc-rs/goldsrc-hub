@@ -202,6 +202,7 @@ impl Plugin for Vgui2Plugin {
             .add_event::<VguiRoundResetEvent>()
             .add_event::<VguiAudioEvent>()
             .add_event::<VguiBuyActionEvent>()
+            .add_event::<bevy::input::mouse::MouseWheel>()
             .add_systems(
                 Startup,
                 (
@@ -1257,5 +1258,61 @@ mod tests {
         assert_eq!(count_after, 1);
 
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_esc_menu_auto_closes_on_connect_transition() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        app.init_resource::<ButtonInput<KeyCode>>();
+        app.init_resource::<ButtonInput<MouseButton>>();
+        app.init_resource::<Assets<Image>>();
+        app.add_plugins(Vgui2Plugin);
+
+        *app.world_mut().resource_mut::<ConnectionState>() = ConnectionState::Disconnected;
+        app.world_mut().resource_mut::<VguiGameMenuState>().open = true;
+        app.world_mut()
+            .resource_mut::<VguiDialogState>()
+            .create_game_open = true;
+        app.update();
+
+        assert!(app.world().resource::<VguiGameMenuState>().open);
+        assert!(app.world().resource::<VguiDialogState>().any_open());
+
+        // Transition Disconnected -> Connected: Esc menu and dialogs must auto-close
+        *app.world_mut().resource_mut::<ConnectionState>() = ConnectionState::Connected;
+        app.update();
+
+        assert!(
+            !app.world().resource::<VguiGameMenuState>().open,
+            "Esc menu must auto-close when transitioning to Connected"
+        );
+        assert!(
+            !app.world().resource::<VguiDialogState>().any_open(),
+            "All dialogs must close when transitioning to Connected"
+        );
+    }
+
+    #[test]
+    fn test_combo_dropdown_selects_arbitrary_item() {
+        let mut model = dialogs::VguiDialogsModel::default();
+        model.available_maps = vec![
+            "de_dust2".to_string(),
+            "de_inferno".to_string(),
+            "de_nuke".to_string(),
+            "de_train".to_string(),
+            "de_aztec".to_string(),
+        ];
+        model.selected_map_idx = 0;
+        model.open_combo = Some(dialogs::widgets::TextFieldKey::ComboMapName);
+
+        let mut cvars = LiveCvarView::default();
+        dialogs::apply_combo_selection(
+            dialogs::widgets::TextFieldKey::ComboMapName,
+            3,
+            &mut model,
+            &mut cvars,
+        );
+        assert_eq!(model.selected_map_idx, 3);
     }
 }

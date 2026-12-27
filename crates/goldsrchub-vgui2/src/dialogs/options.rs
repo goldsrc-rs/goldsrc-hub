@@ -258,7 +258,9 @@ pub(super) fn spawn_options_dialog(
                             },
                             "CrosshairSizeCombo" => ResControlBinding::ComboBox {
                                 key: TextFieldKey::ComboCrosshairSize,
-                                action: DialogButtonAction::CycleCrosshairSize,
+                                action: DialogButtonAction::ToggleCombo(
+                                    TextFieldKey::ComboCrosshairSize,
+                                ),
                             },
                             "CrosshairTranslucent" => ResControlBinding::CheckButton {
                                 key: CheckStateKey::CrosshairTranslucent,
@@ -560,7 +562,9 @@ pub(super) fn spawn_options_dialog(
                         |spec| match spec.field_name.as_str() {
                             "ResolutionCombo" => ResControlBinding::ComboBox {
                                 key: TextFieldKey::ComboResolution,
-                                action: DialogButtonAction::CycleResolution,
+                                action: DialogButtonAction::ToggleCombo(
+                                    TextFieldKey::ComboResolution,
+                                ),
                             },
                             "WindowedCheck" => ResControlBinding::CheckButton {
                                 key: CheckStateKey::Fullscreen,
