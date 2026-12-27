@@ -130,7 +130,7 @@ mod additive_material {
                         operation: BlendOperation::Add,
                     },
                     alpha: BlendComponent {
-                        src_factor: BlendFactor::Zero,
+                        src_factor: BlendFactor::One,
                         dst_factor: BlendFactor::One,
                         operation: BlendOperation::Add,
                     },
@@ -143,10 +143,10 @@ mod additive_material {
 pub use additive_material::{HUD_ADDITIVE_SHADER_HANDLE, HudAdditiveMaterial};
 
 /// Classic CS 1.6 semi-transparent additive-feel glowing amber HUD tint (`RGB_YELLOWISH = 255, 160, 0`).
-pub(crate) const CS_HUD_AMBER: Color = Color::srgba(1.0, 160.0 / 255.0, 0.0, 0.62);
+pub(crate) const CS_HUD_AMBER: Color = Color::srgba(1.0, 160.0 / 255.0, 0.0, 0.88);
 pub(crate) const CS_HUD_RED: Color = Color::srgba(1.0, 16.0 / 255.0, 16.0 / 255.0, 0.90);
 pub(crate) const CS_HUD_GREEN: Color = Color::srgba(0.0, 160.0 / 255.0, 0.0, 0.90);
-pub(crate) const CS_HUD_C4_GREEN: Color = Color::srgba(0.0, 165.0 / 255.0, 0.0, 0.82);
+pub(crate) const CS_HUD_C4_GREEN: Color = Color::srgba(0.0, 0.90, 0.0, 0.95);
 pub(crate) const CS_HUD_BARTIME_ORANGE: Color = Color::srgb(1.0, 140.0 / 255.0, 0.0);
 
 #[inline]
@@ -177,7 +177,7 @@ pub(crate) fn set_additive_mat(
     }
 }
 
-const HUD_MIN_ALPHA: f32 = 100.0 / 255.0;
+const HUD_MIN_ALPHA: f32 = 0.62;
 
 pub(crate) fn hud_color_with_fade(base: Color, fade: f32) -> Color {
     let rest_alpha = if base.alpha() < 0.85 {
@@ -372,7 +372,13 @@ fn load_hud_mask_rgba(
     let mut mask_rgba = Vec::with_capacity(f0.rgba_pixels.len());
     for chunk in f0.rgba_pixels.as_chunks::<4>().0 {
         let lum = chunk[0].max(chunk[1]).max(chunk[2]);
-        let a = if lum > 6 { lum } else { 0 };
+        let a = if lum > 6 {
+            ((f32::from(lum) / 255.0).powf(0.65) * 255.0)
+                .round()
+                .clamp(1.0, 255.0) as u8
+        } else {
+            0
+        };
         mask_rgba.extend_from_slice(&[255, 255, 255, a]);
     }
     let entry = (mask_rgba, f0.width, f0.height);
@@ -578,6 +584,7 @@ fn hide_ingame_hud_on_esc_system(
                 With<HudPickupHistoryRoot>,
                 With<HudWeaponMenuRoot>,
                 With<HudBarTimeRoot>,
+                With<HudStatusIcon>,
                 With<text_channels::HudTutorRoot>,
             )>,
         )>,

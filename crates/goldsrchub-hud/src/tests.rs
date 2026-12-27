@@ -118,7 +118,7 @@ fn test_hud_health_cross_and_digits_color_sync() {
         .unwrap()
         .uniform
         .color,
-        LinearRgba::from(CS_HUD_AMBER.with_alpha(HUD_MIN_ALPHA))
+        LinearRgba::from(CS_HUD_AMBER)
     );
     assert_eq!(
         mats.get(
@@ -130,7 +130,7 @@ fn test_hud_health_cross_and_digits_color_sync() {
         .unwrap()
         .uniform
         .color,
-        LinearRgba::from(CS_HUD_AMBER.with_alpha(HUD_MIN_ALPHA))
+        LinearRgba::from(CS_HUD_AMBER)
     );
 
     // Low HP (<= 25) -> cross and digits turn red in sync
