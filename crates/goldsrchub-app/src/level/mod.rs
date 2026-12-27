@@ -586,6 +586,17 @@ fn commit_async_level_result(
     current_map.map_name.clone_from(&res.map_name);
     current_map.is_aztec = res.is_aztec;
 
+    let sky = res.sky_name.as_deref().unwrap_or("green");
+    let sky_cubemap = skybox::spawn_skybox(
+        commands,
+        meshes,
+        materials,
+        images,
+        sky,
+        &res.search_dirs,
+    );
+    let sky_mat_handle = sky_materials.add(bsp_material::GoldSrcSkyMaterial { sky_cubemap });
+
     commands.insert_resource(crate::studio::BspEntitiesLump(res.entities_lump));
     commands.insert_resource(crate::audio::GameSearchPaths {
         dirs: res.search_dirs,
@@ -596,11 +607,6 @@ fn commit_async_level_result(
     commands.insert_resource(crate::sprite::LevelDecalSurfaceIndex {
         faces: res.decal_faces,
     });
-
-    // Spawn GoldSrc 6-sided Skybox cube
-    let sky = res.sky_name.as_deref().unwrap_or("green");
-    let sky_cubemap = skybox::spawn_skybox(commands, meshes, materials, images, sky);
-    let sky_mat_handle = sky_materials.add(bsp_material::GoldSrcSkyMaterial { sky_cubemap });
 
     // Create native GPU Image for Lightmap Atlas
     let mut lm_img = Image::new(
@@ -698,6 +704,7 @@ fn commit_async_level_result(
             .to_ascii_lowercase();
         if tex_name_check == "sky" {
             let mut entity_cmds = commands.spawn((
+                WorldLevelEntity,
                 Mesh3d(mesh_handle),
                 MeshMaterial3d(sky_mat_handle.clone()),
                 Transform::from_xyz(0.0, 0.0, 0.0),

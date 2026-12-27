@@ -41,21 +41,24 @@ pub fn update_skybox_position(
     }
 }
 
-/// Discovers the 6 skybox TGA face textures on disk.
-fn find_skybox_file(sky_name: &str, suffix: &str) -> Option<PathBuf> {
+/// Discovers the 6 skybox TGA face textures on disk using `collect_game_search_dirs`.
+fn find_skybox_file(
+    sky_name: &str,
+    suffix: &str,
+    search_dirs: &[PathBuf],
+) -> Option<PathBuf> {
     let mut candidate_dirs: Vec<PathBuf> = Vec::new();
-    for env_key in ["GOLDSRC_GAME_DIR", "GOLDHUB_GAME_DIR", "GOLDS_GAME_DIR"] {
-        if let Ok(base) = std::env::var(env_key) {
-            candidate_dirs.push(PathBuf::from(&base).join("cstrike/gfx/env"));
-            candidate_dirs.push(PathBuf::from(&base).join("valve/gfx/env"));
-            candidate_dirs.push(PathBuf::from(&base).join("gfx/env"));
-        }
+    for dir in crate::audio::collect_game_search_dirs(search_dirs) {
+        candidate_dirs.push(dir.join("gfx/env"));
+        candidate_dirs.push(dir.join("cstrike/gfx/env"));
+        candidate_dirs.push(dir.join("valve/gfx/env"));
     }
     for rel in [
         "assets/gfx/env",
         "cstrike/gfx/env",
         "valve/gfx/env",
         "../CS16/hlmsl/gfx/env",
+        "../../CS16/hlmsl/gfx/env",
     ] {
         candidate_dirs.push(PathBuf::from(rel));
     }
@@ -71,6 +74,18 @@ fn find_skybox_file(sky_name: &str, suffix: &str) -> Option<PathBuf> {
         let p2 = dir.join(&filename_lower);
         if p2.exists() {
             return Some(p2);
+        }
+    }
+    // Case-insensitive fallback (e.g., `Desbk.tga` on case-sensitive paths)
+    for dir in &candidate_dirs {
+        if let Ok(entries) = fs::read_dir(dir) {
+            for entry in entries.flatten() {
+                if let Some(name) = entry.file_name().to_str()
+                    && name.eq_ignore_ascii_case(&filename_lower)
+                {
+                    return Some(entry.path());
+                }
+            }
         }
     }
     None
@@ -103,6 +118,7 @@ pub fn spawn_skybox(
     materials: &mut ResMut<Assets<StandardMaterial>>,
     images: &mut ResMut<Assets<Image>>,
     sky_name: &str,
+    search_dirs: &[PathBuf],
 ) -> Handle<Image> {
     let r = SKYBOX_HALF_SIZE;
 
@@ -154,7 +170,7 @@ pub fn spawn_skybox(
         let quad_mesh = create_skybox_face_mesh(face_positions, face_uvs);
         let mesh_handle = meshes.add(quad_mesh);
 
-        let img_handle = if let Some(path) = find_skybox_file(sky_name, suffix)
+        let img_handle = if let Some(path) = find_skybox_file(sky_name, suffix, search_dirs)
             && let Ok(file_bytes) = fs::read(&path)
             && let Ok(tga) = decode_tga(&file_bytes)
         {
@@ -205,6 +221,7 @@ pub fn spawn_skybox(
 
     commands
         .spawn((
+            super::WorldLevelEntity,
             SkyboxRoot,
             Transform::from_xyz(0.0, 0.0, 0.0),
             Visibility::default(),
