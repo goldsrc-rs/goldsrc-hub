@@ -10,11 +10,8 @@ repository.workspace = true
 [dependencies]
 bevy = { workspace = true }
 goldsrc-engine-api = { workspace = true, features = ["builder"] }
-goldsrc-engine-core = { workspace = true }
 goldsrc-formats = { workspace = true }
-goldsrc-vfs = { workspace = true }
 goldsrc-game-cstrike = { workspace = true }
-goldhub-manifest = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]

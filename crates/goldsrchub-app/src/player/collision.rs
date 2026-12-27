@@ -120,10 +120,11 @@ impl WorldTrace for CachedWorldCollision {
     }
 
     fn point_contents(&self, point: [f32; 3]) -> i32 {
-        self.model.as_ref().map_or_else(
-            || goldsrc_engine_physics::CONTENTS_EMPTY,
-            |model| BspWorldCollision::new(model).point_contents(point),
-        )
+        self.model
+            .as_ref()
+            .map_or(goldsrc_engine_physics::CONTENTS_EMPTY, |model| {
+                BspWorldCollision::new(model).point_contents(point)
+            })
     }
 }
 
