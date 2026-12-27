@@ -27,7 +27,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev
+          sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev pkg-config libx11-dev
 
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
