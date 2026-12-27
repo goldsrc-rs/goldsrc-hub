@@ -42,11 +42,7 @@ pub fn update_skybox_position(
 }
 
 /// Discovers the 6 skybox TGA face textures on disk using `collect_game_search_dirs`.
-fn find_skybox_file(
-    sky_name: &str,
-    suffix: &str,
-    search_dirs: &[PathBuf],
-) -> Option<PathBuf> {
+fn find_skybox_file(sky_name: &str, suffix: &str, search_dirs: &[PathBuf]) -> Option<PathBuf> {
     let mut candidate_dirs: Vec<PathBuf> = Vec::new();
     for dir in crate::audio::collect_game_search_dirs(search_dirs) {
         candidate_dirs.push(dir.join("gfx/env"));
