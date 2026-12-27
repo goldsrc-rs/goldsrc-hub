@@ -57,12 +57,17 @@ pub fn player_movement_system(
     mut sim_bb: ResMut<HubSimBlackboardRes>,
     mut server_rules: ResMut<CsServerRules>,
 ) {
-    if *mode != CameraControlMode::Player {
+    let dt = time.delta_secs();
+    if dt <= 0.0 {
         return;
     }
 
-    let dt = time.delta_secs();
-    if dt <= 0.0 {
+    // Always tick player effects (flashbang fade, screen shake, timers) even in Spectator mode.
+    for (_, mut player, _, _) in &mut query {
+        player.tick_effects(dt);
+    }
+
+    if *mode != CameraControlMode::Player {
         return;
     }
 
@@ -85,8 +90,6 @@ pub fn player_movement_system(
     let has_bomb_brushes = !zones.bomb_zones.is_empty();
 
     for (mut transform, mut player, recoil, active_weapon) in &mut query {
-        player.tick_effects(dt);
-
         if !player.is_active {
             continue;
         }

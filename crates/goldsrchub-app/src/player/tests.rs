@@ -78,3 +78,16 @@ fn test_hostage_penalty_math_and_center_message() {
     pc.apply_hostage_penalty(50.0, true);
     assert_eq!(pc.money, 0);
 }
+
+#[test]
+fn test_flash_point_blank_decays_to_zero() {
+    let mut pc = PlayerController::default();
+    // Max RadiusFlash (fl_adjusted = 4.0): alpha=255, fade=12.0s, hold=2.67s
+    pc.apply_flash(255.0, 12.0, 4.0 / 1.5);
+    assert!((pc.current_flash_fraction() - 1.0).abs() < 1e-6);
+
+    for _ in 0..160 {
+        pc.tick_effects(0.1);
+    }
+    assert_eq!(pc.current_flash_fraction(), 0.0);
+}
