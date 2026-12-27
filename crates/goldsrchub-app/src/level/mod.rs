@@ -44,6 +44,8 @@ pub fn resolve_bsp_path(requested: Option<&str>) -> Option<PathBuf> {
             "assets/maps",
             "../CS16/cstrike/maps",
             "../CS16/hlmsl/test_maps",
+            "../../CS16/cstrike/maps",
+            "../../CS16/hlmsl/test_maps",
         ] {
             let cand = Path::new(dir).join(&bsp_name);
             if cand.exists() {
@@ -65,6 +67,7 @@ pub fn resolve_bsp_path(requested: Option<&str>) -> Option<PathBuf> {
         "valve/maps/de_inferno.bsp",
         "assets/maps/de_inferno.bsp",
         "../CS16/hlmsl/test_maps/de_inferno.bsp",
+        "../../CS16/hlmsl/test_maps/de_inferno.bsp",
     ] {
         let p = Path::new(fallback);
         if p.exists() {

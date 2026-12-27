@@ -26,6 +26,9 @@ pub const DEFAULT_GAME_DIRS: &[&str] = &[
     "../CS16/cstrike",
     "../CS16/valve",
     "../CS16/platform",
+    "../../CS16/cstrike",
+    "../../CS16/valve",
+    "../../CS16/platform",
 ];
 
 fn push_unique_dir(dirs: &mut Vec<PathBuf>, path: PathBuf) {

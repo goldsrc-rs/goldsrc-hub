@@ -1,11 +1,11 @@
-# GoldSrcHub.rs
+# GoldSrc.rs — Hub
 
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](Cargo.toml)
 [![Rust Edition](https://img.shields.io/badge/Rust-2024-orange.svg)](Cargo.toml)
 
-> **Clean-Room Counter-Strike 1.6 Game Client, Authoritative Server & Hub built on [GoldSrc.rs](https://github.com/goldsrc-rs/GoldSrc.rs) and Bevy ECS**
+> **Clean-Room Counter-Strike 1.6 Game Client, Authoritative Server & Hub built on [GoldSrc.rs — Engine](https://github.com/goldsrc-rs/goldsrc-engine) and Bevy ECS**
 
-GoldSrcHub.rs delivers a 1:1 Counter-Strike 1.6 gameplay, HUD, and VGUI2 desktop experience powered by the modular **GoldSrc.rs** engine crates (`goldsrc-formats`, `goldsrc-vfs`, `goldsrc-engine-physics`, `goldsrc-engine-audio`, `goldsrc-engine-net`, `goldsrc-engine`).
+GoldSrc.rs — Hub delivers a 1:1 Counter-Strike 1.6 gameplay, HUD, and VGUI2 desktop experience powered by the modular **GoldSrc.rs — Engine** crates (`goldsrc-formats`, `goldsrc-vfs`, `goldsrc-engine-physics`, `goldsrc-engine-audio`, `goldsrc-engine-net`, `goldsrc-engine`).
 
 ---
 
