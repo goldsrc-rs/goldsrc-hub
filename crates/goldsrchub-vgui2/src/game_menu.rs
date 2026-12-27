@@ -69,6 +69,7 @@ pub struct VguiLogoButton {
 pub struct VguiGameMenuState {
     pub open: bool,
     pub prev_console_open: bool,
+    pub prev_conn_state: Option<ConnectionState>,
     pub left_cascade_timer: f32,
     pub right_cascade_timer: f32,
 }
@@ -78,6 +79,7 @@ impl Default for VguiGameMenuState {
         Self {
             open: false,
             prev_console_open: false,
+            prev_conn_state: None,
             left_cascade_timer: 10.0,
             right_cascade_timer: 10.0,
         }
@@ -419,10 +421,21 @@ pub fn update_game_menu_system(
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
     mut ui: GameMenuUiQueries,
     mut disconnect_events: EventWriter<UiDisconnectEvent>,
+    mut load_map_events: EventReader<crate::contracts::LoadMapRequestEvent>,
     mut reset_events: EventWriter<VguiRoundResetEvent>,
     mut exit_events: EventWriter<AppExit>,
 ) {
     let is_disconnected = *conn_state == ConnectionState::Disconnected;
+    let is_connected = *conn_state == ConnectionState::Connected;
+    let just_connected = matches!(
+        menu_state.prev_conn_state,
+        Some(prev) if prev != ConnectionState::Connected && is_connected
+    );
+    if just_connected || load_map_events.read().next().is_some() {
+        menu_state.open = false;
+        dialogs.close_all();
+    }
+    menu_state.prev_conn_state = Some(*conn_state);
     if is_disconnected {
         menu_state.open = true;
     }
