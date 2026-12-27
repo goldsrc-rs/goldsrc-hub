@@ -46,6 +46,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     }
 
     uv = clamp(uv, vec2<f32>(0.001, 0.001), vec2<f32>(0.999, 0.999));
-    out.color = textureSampleLevel(sky_faces, sky_sampler, uv, layer, 0.0);
+    let tex = textureSampleLevel(sky_faces, sky_sampler, uv, layer, 0.0);
+    out.color = vec4<f32>(tex.rgb, 1.0);
     return out;
 }
