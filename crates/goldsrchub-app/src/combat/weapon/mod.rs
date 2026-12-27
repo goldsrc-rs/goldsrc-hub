@@ -391,16 +391,20 @@ pub const fn world_model_for_weapon(id: WeaponId) -> &'static str {
 #[derive(bevy::ecs::system::SystemParam)]
 pub struct WeaponMenuBlockers<'w> {
     console: Option<Res<'w, crate::hud::text_channels::ConsoleOverlayState>>,
-    buy_menu: Option<Res<'w, crate::combat::BuyMenuState>>,
+    buy_menu: Option<Res<'w, crate::combat::buy::BuyMenuState>>,
     team_menu: Option<Res<'w, crate::vgui2::VguiTeamClassState>>,
     game_menu: Option<Res<'w, crate::vgui2::VguiGameMenuState>>,
     ui_focus: Option<Res<'w, crate::vgui2::UiFocusState>>,
+    conn_state: Option<Res<'w, crate::vgui2::ConnectionState>>,
 }
 
 impl WeaponMenuBlockers<'_> {
     #[must_use]
     pub fn is_blocked(&self) -> bool {
-        self.ui_focus.as_ref().is_some_and(|u| u.any_blocking_ui())
+        self.conn_state
+            .as_ref()
+            .is_some_and(|c| **c != crate::vgui2::ConnectionState::Connected)
+            || self.ui_focus.as_ref().is_some_and(|u| u.any_blocking_ui())
             || self.console.as_ref().is_some_and(|c| c.open)
             || self.buy_menu.as_ref().is_some_and(|m| m.is_open())
             || self

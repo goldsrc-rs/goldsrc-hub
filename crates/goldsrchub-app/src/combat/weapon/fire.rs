@@ -66,6 +66,7 @@ pub fn weapon_fire_and_reload_system(
         .and_then(|c| c.get("cl_righthand"))
         .is_none_or(|e| e.float_value != 0.0);
     let input_blocked_by_menu = blockers.is_blocked()
+        || player_ctrl.as_ref().is_some_and(|p| !p.is_active)
         || pending_sel
             .as_ref()
             .is_some_and(|p| p.open || p.consume_next_attack);

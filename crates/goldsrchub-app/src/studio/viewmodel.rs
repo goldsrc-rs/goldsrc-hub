@@ -224,6 +224,8 @@ pub struct KnifeContextParams<'w> {
     pub collision_res: Res<'w, LevelCollisionResource>,
     pub pending_sel: Option<Res<'w, crate::combat::weapon::PendingWeaponSelection>>,
     pub console: Option<Res<'w, crate::hud::text_channels::ConsoleOverlayState>>,
+    pub ui_focus: Option<Res<'w, crate::vgui2::UiFocusState>>,
+    pub conn_state: Option<Res<'w, crate::vgui2::ConnectionState>>,
 }
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
@@ -264,11 +266,17 @@ pub fn viewmodel_input_system(
         return;
     }
 
-    if ctx.console.as_ref().is_some_and(|c| c.open)
+    if ctx
+        .conn_state
+        .as_ref()
+        .is_some_and(|c| **c != crate::vgui2::ConnectionState::Connected)
+        || ctx.ui_focus.as_ref().is_some_and(|u| u.any_blocking_ui())
+        || ctx.console.as_ref().is_some_and(|c| c.open)
         || ctx
             .pending_sel
             .as_ref()
             .is_some_and(|p| p.open || p.consume_next_attack)
+        || player_ctrl_query.get_single().is_ok_and(|p| !p.is_active)
     {
         return;
     }
@@ -725,10 +733,11 @@ pub fn viewmodel_bob_and_sway_system(
     });
 
     for (mut vm, mut transform, mut visibility) in &mut vm_query {
-        // Hide viewmodel in Third-Person mode or while sniper scope overlay is active
+        // Hide viewmodel when player is inactive (disconnected), in Third-Person, or scoped
         let scoped_sniper =
             active_weapon.is_some_and(|w| w.id.is_sniper_scope() && w.current_fov <= 40.0);
-        if scoped_sniper
+        if !player.is_active
+            || scoped_sniper
             || perspective
                 .as_ref()
                 .is_some_and(|pers| **pers == crate::player::CameraPerspective::ThirdPerson)

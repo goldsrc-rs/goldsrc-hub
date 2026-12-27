@@ -587,14 +587,8 @@ fn commit_async_level_result(
     current_map.is_aztec = res.is_aztec;
 
     let sky = res.sky_name.as_deref().unwrap_or("green");
-    let sky_cubemap = skybox::spawn_skybox(
-        commands,
-        meshes,
-        materials,
-        images,
-        sky,
-        &res.search_dirs,
-    );
+    let sky_cubemap =
+        skybox::spawn_skybox(commands, meshes, materials, images, sky, &res.search_dirs);
     let sky_mat_handle = sky_materials.add(bsp_material::GoldSrcSkyMaterial { sky_cubemap });
 
     commands.insert_resource(crate::studio::BspEntitiesLump(res.entities_lump));
@@ -991,7 +985,7 @@ pub fn setup_level(
                 pitch: 0.0,
                 yaw: bevy_yaw,
                 mouse_sensitivity: 0.002,
-                is_active: true,
+                is_active: false,
                 ..default()
             },
             SpectatorCamera {
