@@ -9,3 +9,5 @@ Thumbs.db
 .vscode/
 .cache/
 dumped_textures/
+.goldhub.local.toml
+.env

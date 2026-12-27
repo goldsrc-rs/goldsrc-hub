@@ -1,0 +1,1119 @@
+//! CS 1.6 GameUI floating VGUI2 dialogs:
+//! `OptionsDialog`, `CreateMultiplayerGameDialog`, `ServerBrowserDialog`, and `PlayerListDialog`.
+
+use std::collections::HashSet;
+
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
+use goldsrc_game_cstrike::CsTeam;
+
+use crate::contracts::{
+    BindChangeEvent, LiveCvarView, LoadMapRequestEvent, VguiAudioEvent, VguiDialogState,
+    VguiFontResources, VguiMatchViewModel, VguiSearchPaths,
+};
+use crate::scheme::VguiSchemes;
+use crate::{
+    VguiCloseButton, VguiCloseIconSlot, VguiDraggableWindow, VguiResizeHandle, VguiResizerIconSlot,
+    VguiSteamIconSlot, VguiTitleBar, VguiWindowKind, spawn_vgui_bevel_borders,
+};
+
+mod create_game;
+mod options;
+mod player_list;
+mod server_browser;
+pub mod widgets;
+
+pub use create_game::VguiCreateGameDialogRoot;
+pub use options::{
+    KeyBindRowState, OptionsTab, VguiKeyBindCaptureHint, VguiKeyBindCell, VguiOptionsDialogRoot,
+};
+pub use player_list::{VguiPlayerListDialogRoot, VguiPlayerRowCell};
+pub use server_browser::{
+    ServerBrowserTab, ServerEntry, VguiServerBrowserDialogRoot, VguiServerRowCell,
+};
+
+use options::default_cs16_bind_rows;
+use server_browser::{default_sample_servers, filtered_servers};
+use widgets::{
+    CheckStateKey, SelectableRowKind, SliderKey, TabGroup, TextFieldKey, TrackerColors,
+    VguiCheckBox, VguiCheckMark, VguiRadioButton, VguiRadioDot, VguiSelectableRow,
+    VguiSliderReadout, VguiSliderThumb, VguiSliderTrack, VguiTabButton, VguiTabPane, VguiTextEntry,
+    VguiTextEntryLabel,
+};
+
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Resource, Debug, Clone)]
+pub struct VguiDialogsModel {
+    // Options
+    pub options_tab: OptionsTab,
+    pub player_name: String,
+    pub key_binds: Vec<KeyBindRowState>,
+    pub selected_bind_idx: usize,
+    pub capturing_bind_idx: Option<usize>,
+    pub voice_enabled: bool,
+    pub voice_receive_volume: f32,
+    // Create Game
+    pub create_game_tab: usize,
+    pub available_maps: Vec<String>,
+    pub selected_map_idx: usize,
+    pub create_bots_enabled: bool,
+    pub create_bot_count: String,
+    pub create_bot_difficulty: usize,
+    pub create_hostname: String,
+    pub create_max_players_text: String,
+    pub create_password: String,
+    pub create_sv_lan: bool,
+    pub create_bot_flags: u16,
+    // Server Browser
+    pub browser_tab: ServerBrowserTab,
+    pub browser_servers: Vec<ServerEntry>,
+    pub selected_server_idx: Option<usize>,
+    pub filter_non_empty: bool,
+    // Player List
+    pub selected_player_idx: usize,
+    pub muted_player_ids: HashSet<u32>,
+    // TextEntry focus
+    pub focused_text_field: Option<TextFieldKey>,
+}
+
+impl Default for VguiDialogsModel {
+    fn default() -> Self {
+        Self {
+            options_tab: OptionsTab::Keyboard,
+            player_name: "Player".to_string(),
+            key_binds: default_cs16_bind_rows(),
+            selected_bind_idx: 0,
+            capturing_bind_idx: None,
+            voice_enabled: true,
+            voice_receive_volume: 0.8,
+            create_game_tab: 0,
+            available_maps: vec![
+                "de_dust2".to_string(),
+                "de_inferno".to_string(),
+                "de_nuke".to_string(),
+                "cs_office".to_string(),
+                "cs_assault".to_string(),
+            ],
+            selected_map_idx: 0,
+            create_bots_enabled: true,
+            create_bot_count: "6".to_string(),
+            create_bot_difficulty: 1,
+            create_hostname: "Counter-Strike 1.6 Server".to_string(),
+            create_max_players_text: "16".to_string(),
+            create_password: String::new(),
+            create_sv_lan: true,
+            create_bot_flags: 0x07FF,
+            browser_tab: ServerBrowserTab::Internet,
+            browser_servers: default_sample_servers(),
+            selected_server_idx: Some(0),
+            filter_non_empty: false,
+            selected_player_idx: 0,
+            muted_player_ids: HashSet::new(),
+            focused_text_field: None,
+        }
+    }
+}
+
+#[derive(Component, Debug, Clone)]
+pub enum DialogButtonAction {
+    // Options
+    SelectOptionsTab(OptionsTab),
+    RebindSelectedAction,
+    ClearSelectedBind,
+    ToggleRawInput,
+    ToggleMouseFilter,
+    CycleResolution,
+    ToggleFullscreen,
+    ToggleRightHand,
+    CycleCrosshairSize,
+    ToggleCrosshairTranslucent,
+    ToggleVoiceEnable,
+    ApplyOptions,
+    CloseOptions,
+    // Create Game
+    NextMap,
+    ToggleEnableBots,
+    SelectBotDifficulty(usize),
+    ToggleLan,
+    ToggleBotFlag(u8),
+    StartNewGame,
+    CancelCreateGame,
+    // Server Browser
+    SelectBrowserTab(ServerBrowserTab),
+    RefreshServers,
+    AddCurrentServerToFavorites,
+    AddFavoriteServer,
+    ToggleFilterNonEmpty,
+    ConnectSelectedServer,
+    CloseServerBrowser,
+    // Player List
+    ToggleMuteSelectedPlayer,
+    ClosePlayerList,
+}
+
+#[derive(Component, Debug, Clone)]
+pub struct VguiDialogButton {
+    pub action: DialogButtonAction,
+    pub was_pressed: bool,
+}
+
+/// Scans `VguiSearchPaths` for `maps/*.bsp` files.
+#[must_use]
+pub fn scan_vfs_maps(search_paths: &VguiSearchPaths) -> Vec<String> {
+    let mut maps = HashSet::new();
+    for dir in &search_paths.0 {
+        let maps_dir = dir.join("maps");
+        if let Ok(entries) = std::fs::read_dir(maps_dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| e.eq_ignore_ascii_case("bsp"))
+                    && let Some(stem) = path.file_stem().and_then(|s| s.to_str())
+                {
+                    maps.insert(stem.to_string());
+                }
+            }
+        }
+    }
+    let mut sorted: Vec<String> = maps.into_iter().collect();
+    sorted.sort();
+    sorted
+}
+
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+pub(super) fn spawn_vgui_dialog_shell(
+    commands: &mut Commands,
+    schemes: &VguiSchemes,
+    font: Handle<Font>,
+    kind: VguiWindowKind,
+    title: &str,
+    pos: Vec2,
+    size: Vec2,
+    min_size: Vec2,
+    z_index: i32,
+    resizable: bool,
+) -> (Entity, Entity) {
+    let tracker = &schemes.tracker;
+    let ctrl_bg = tracker.color("ControlBG", Color::srgba_u8(76, 88, 68, 255));
+    let bright = tracker.color("BorderBright", Color::srgba_u8(136, 145, 128, 255));
+    let dark = tracker.color("BorderDark", Color::srgba_u8(40, 46, 34, 255));
+    let title_col = tracker.color("TitleTextColor", Color::srgba_u8(216, 222, 211, 255));
+
+    let root = commands
+        .spawn((
+            kind,
+            VguiDraggableWindow {
+                min_size,
+                resizable,
+                ..default()
+            },
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(pos.x),
+                top: Val::Px(pos.y),
+                width: Val::Px(size.x),
+                height: Val::Px(size.y),
+                flex_direction: FlexDirection::Column,
+                padding: UiRect::all(Val::Px(8.0)),
+                row_gap: Val::Px(6.0),
+                ..default()
+            },
+            BackgroundColor(ctrl_bg),
+            GlobalZIndex(z_index),
+            Visibility::Hidden,
+        ))
+        .id();
+
+    let mut body_slot = Entity::PLACEHOLDER;
+
+    commands.entity(root).with_children(|win| {
+        spawn_vgui_bevel_borders(win, bright, dark);
+
+        // Title bar
+        win.spawn((
+            VguiTitleBar { window: root },
+            Button,
+            Node {
+                width: Val::Percent(100.0),
+                height: Val::Px(24.0),
+                flex_direction: FlexDirection::Row,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::SpaceBetween,
+                padding: UiRect::horizontal(Val::Px(4.0)),
+                ..default()
+            },
+            BackgroundColor(Color::NONE),
+        ))
+        .with_children(|bar| {
+            bar.spawn(Node {
+                flex_direction: FlexDirection::Row,
+                align_items: AlignItems::Center,
+                column_gap: Val::Px(6.0),
+                ..default()
+            })
+            .with_children(|left| {
+                left.spawn((
+                    VguiSteamIconSlot,
+                    ImageNode::default(),
+                    Node {
+                        width: Val::Px(16.0),
+                        height: Val::Px(16.0),
+                        ..default()
+                    },
+                    Visibility::Hidden,
+                ));
+                left.spawn((
+                    Text::new(title),
+                    TextFont {
+                        font: font.clone(),
+                        font_size: 13.0,
+                        font_smoothing: bevy::text::FontSmoothing::None,
+                    },
+                    TextColor(title_col),
+                ));
+            });
+
+            bar.spawn((
+                VguiCloseButton { window: root, kind },
+                Button,
+                Node {
+                    width: Val::Px(18.0),
+                    height: Val::Px(18.0),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+                BackgroundColor(ctrl_bg),
+            ))
+            .with_children(|btn| {
+                spawn_vgui_bevel_borders(btn, bright, dark);
+                btn.spawn((
+                    VguiCloseIconSlot,
+                    ImageNode {
+                        color: Color::srgb(2.2, 2.2, 2.2),
+                        ..default()
+                    },
+                    Node {
+                        width: Val::Px(16.0),
+                        height: Val::Px(16.0),
+                        ..default()
+                    },
+                    Visibility::Hidden,
+                ));
+            });
+        });
+
+        // Inner body container (transparent over Frame ControlBG, 0 row_gap so tabs fuse into PropertySheet)
+        body_slot = win
+            .spawn((
+                Node {
+                    width: Val::Percent(100.0),
+                    flex_grow: 1.0,
+                    flex_direction: FlexDirection::Column,
+                    padding: UiRect::ZERO,
+                    row_gap: Val::Px(0.0),
+                    ..default()
+                },
+                BackgroundColor(Color::NONE),
+            ))
+            .id();
+
+        if resizable {
+            win.spawn((
+                VguiResizeHandle { window: root },
+                Button,
+                Node {
+                    position_type: PositionType::Absolute,
+                    right: Val::Px(2.0),
+                    bottom: Val::Px(2.0),
+                    width: Val::Px(14.0),
+                    height: Val::Px(14.0),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+                BackgroundColor(Color::NONE),
+                ZIndex(3),
+            ))
+            .with_children(|grip| {
+                grip.spawn((
+                    VguiResizerIconSlot,
+                    ImageNode::default(),
+                    Node {
+                        width: Val::Px(12.0),
+                        height: Val::Px(12.0),
+                        ..default()
+                    },
+                    Visibility::Hidden,
+                ));
+            });
+        }
+    });
+
+    (root, body_slot)
+}
+
+pub(super) fn spawn_dialog_button(
+    parent: &mut ChildBuilder,
+    schemes: &VguiSchemes,
+    font: Handle<Font>,
+    label: &str,
+    action: DialogButtonAction,
+) {
+    let tracker = &schemes.tracker;
+    let ctrl_bg = tracker.color("ControlBG", Color::srgba_u8(76, 88, 68, 255));
+    let bright = tracker.color("BorderBright", Color::srgba_u8(136, 145, 128, 255));
+    let dark = tracker.color("BorderDark", Color::srgba_u8(40, 46, 34, 255));
+    let text_col = tracker.color("LabelTextColor", Color::srgba_u8(216, 222, 211, 255));
+
+    parent
+        .spawn((
+            VguiDialogButton {
+                action,
+                was_pressed: false,
+            },
+            Button,
+            Node {
+                padding: UiRect::axes(Val::Px(10.0), Val::Px(4.0)),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            BackgroundColor(ctrl_bg),
+        ))
+        .with_children(|btn| {
+            spawn_vgui_bevel_borders(btn, bright, dark);
+            btn.spawn((
+                Text::new(label),
+                TextFont {
+                    font,
+                    font_size: 12.0,
+                    font_smoothing: bevy::text::FontSmoothing::None,
+                },
+                TextColor(text_col),
+            ));
+        });
+}
+
+pub fn spawn_vgui_dialogs_system(
+    mut commands: Commands,
+    schemes: Res<VguiSchemes>,
+    loc: Res<crate::vdf::VguiLocalization>,
+    fonts_opt: Option<Res<VguiFontResources>>,
+    search_paths: Option<Res<VguiSearchPaths>>,
+) {
+    let font = fonts_opt
+        .as_ref()
+        .map_or_else(Handle::default, |f| f.regular.clone());
+
+    let mut model = VguiDialogsModel::default();
+    if let Some(sp) = search_paths.as_deref() {
+        let scanned = scan_vfs_maps(sp);
+        if !scanned.is_empty() {
+            model.available_maps = scanned;
+        }
+    }
+    commands.insert_resource(model);
+
+    let sp_ref = search_paths.as_deref();
+    options::spawn_options_dialog(&mut commands, &schemes, &loc, sp_ref, font.clone());
+    create_game::spawn_create_game_dialog(&mut commands, &schemes, &loc, sp_ref, font.clone());
+    server_browser::spawn_server_browser_dialog(
+        &mut commands,
+        &schemes,
+        &loc,
+        sp_ref,
+        font.clone(),
+    );
+    player_list::spawn_player_list_dialog(&mut commands, &schemes, font);
+}
+
+#[allow(clippy::struct_field_names)]
+#[derive(SystemParam)]
+pub struct DialogInteractionQueries<'w, 's> {
+    btn_q: Query<
+        'w,
+        's,
+        (
+            &'static Interaction,
+            &'static mut VguiDialogButton,
+            &'static mut BackgroundColor,
+        ),
+        (Without<VguiTabButton>, Without<VguiSelectableRow>),
+    >,
+    tab_q: Query<
+        'w,
+        's,
+        (&'static Interaction, &'static mut VguiTabButton),
+        (Without<VguiDialogButton>, Without<VguiSelectableRow>),
+    >,
+    check_q: Query<'w, 's, (&'static Interaction, &'static mut VguiCheckBox)>,
+    radio_q: Query<'w, 's, (&'static Interaction, &'static mut VguiRadioButton)>,
+    entry_q: Query<'w, 's, (&'static Interaction, &'static VguiTextEntry)>,
+    row_q: Query<
+        'w,
+        's,
+        (&'static Interaction, &'static VguiSelectableRow),
+        Without<VguiDialogButton>,
+    >,
+    slider_q: Query<
+        'w,
+        's,
+        (
+            &'static Interaction,
+            &'static VguiSliderTrack,
+            &'static GlobalTransform,
+            &'static ComputedNode,
+        ),
+    >,
+}
+
+fn dispatch_dialog_action(
+    action: DialogButtonAction,
+    model: &mut VguiDialogsModel,
+    cvars: &mut LiveCvarView,
+    dialogs: &mut VguiDialogState,
+    bind_events: &mut EventWriter<BindChangeEvent>,
+    map_events: &mut EventWriter<LoadMapRequestEvent>,
+    match_vm: &VguiMatchViewModel,
+) {
+    let rem = options::handle_options_action(action, model, cvars, dialogs, bind_events);
+    let rem =
+        rem.and_then(|a| create_game::handle_create_game_action(a, model, dialogs, map_events));
+    let rem = rem
+        .and_then(|a| server_browser::handle_server_browser_action(a, model, dialogs, map_events));
+    if let Some(a) = rem {
+        let _ = player_list::handle_player_list_action(a, model, dialogs, match_vm);
+    }
+}
+
+fn keycode_to_char(key: KeyCode, shift: bool) -> Option<char> {
+    let ch = match key {
+        KeyCode::KeyA => 'a',
+        KeyCode::KeyB => 'b',
+        KeyCode::KeyC => 'c',
+        KeyCode::KeyD => 'd',
+        KeyCode::KeyE => 'e',
+        KeyCode::KeyF => 'f',
+        KeyCode::KeyG => 'g',
+        KeyCode::KeyH => 'h',
+        KeyCode::KeyI => 'i',
+        KeyCode::KeyJ => 'j',
+        KeyCode::KeyK => 'k',
+        KeyCode::KeyL => 'l',
+        KeyCode::KeyM => 'm',
+        KeyCode::KeyN => 'n',
+        KeyCode::KeyO => 'o',
+        KeyCode::KeyP => 'p',
+        KeyCode::KeyQ => 'q',
+        KeyCode::KeyR => 'r',
+        KeyCode::KeyS => 's',
+        KeyCode::KeyT => 't',
+        KeyCode::KeyU => 'u',
+        KeyCode::KeyV => 'v',
+        KeyCode::KeyW => 'w',
+        KeyCode::KeyX => 'x',
+        KeyCode::KeyY => 'y',
+        KeyCode::KeyZ => 'z',
+        KeyCode::Digit0 => '0',
+        KeyCode::Digit1 => '1',
+        KeyCode::Digit2 => '2',
+        KeyCode::Digit3 => '3',
+        KeyCode::Digit4 => '4',
+        KeyCode::Digit5 => '5',
+        KeyCode::Digit6 => '6',
+        KeyCode::Digit7 => '7',
+        KeyCode::Digit8 => '8',
+        KeyCode::Digit9 => '9',
+        KeyCode::Space => ' ',
+        KeyCode::Minus => {
+            if shift {
+                '_'
+            } else {
+                '-'
+            }
+        }
+        KeyCode::Period => '.',
+        _ => return None,
+    };
+    Some(if shift && ch.is_ascii_alphabetic() {
+        ch.to_ascii_uppercase()
+    } else {
+        ch
+    })
+}
+
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+pub fn update_vgui_dialogs_system(
+    keyboard: Res<ButtonInput<KeyCode>>,
+    schemes: Res<VguiSchemes>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    mut dialogs: ResMut<VguiDialogState>,
+    mut model: ResMut<VguiDialogsModel>,
+    mut cvars: ResMut<LiveCvarView>,
+    match_vm: Res<VguiMatchViewModel>,
+    mut bind_events: EventWriter<BindChangeEvent>,
+    mut map_events: EventWriter<LoadMapRequestEvent>,
+    mut audio_events: EventWriter<VguiAudioEvent>,
+    mut vis_sets: ParamSet<(
+        Query<&mut Visibility, With<VguiOptionsDialogRoot>>,
+        Query<&mut Visibility, With<VguiCreateGameDialogRoot>>,
+        Query<&mut Visibility, With<VguiServerBrowserDialogRoot>>,
+        Query<&mut Visibility, With<VguiPlayerListDialogRoot>>,
+    )>,
+    mut ui: DialogInteractionQueries,
+) {
+    fn set_vis<F: bevy::ecs::query::QueryFilter>(q: &mut Query<&mut Visibility, F>, open: bool) {
+        let target = if open {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+        for mut v in q.iter_mut() {
+            if *v != target {
+                *v = target;
+            }
+        }
+    }
+
+    let c = TrackerColors::from_schemes(&schemes);
+    set_vis(&mut vis_sets.p0(), dialogs.options_open);
+    set_vis(&mut vis_sets.p1(), dialogs.create_game_open);
+    set_vis(&mut vis_sets.p2(), dialogs.server_browser_open);
+    set_vis(&mut vis_sets.p3(), dialogs.player_list_open);
+
+    if !dialogs.any_open() {
+        model.capturing_bind_idx = None;
+        model.focused_text_field = None;
+        return;
+    }
+
+    // Key capture for Options Keyboard rebinding
+    if dialogs.options_open
+        && let Some(idx) = model.capturing_bind_idx
+        && let Some(key) = keyboard.get_just_pressed().next().copied()
+    {
+        if key != KeyCode::Escape {
+            let key_name = format!("{key:?}").replace("Key", "").replace("Digit", "");
+            if let Some(row) = model.key_binds.get_mut(idx) {
+                row.trigger.clone_from(&key_name);
+                bind_events.send(BindChangeEvent {
+                    context: row.context.clone(),
+                    action: row.action.clone(),
+                    trigger: key_name,
+                });
+            }
+        }
+        model.capturing_bind_idx = None;
+    } else if let Some(field) = model.focused_text_field {
+        let shift = keyboard.pressed(KeyCode::ShiftLeft) || keyboard.pressed(KeyCode::ShiftRight);
+        let target_buf: Option<&mut String> = match field {
+            TextFieldKey::OptionsPlayerName => Some(&mut model.player_name),
+            TextFieldKey::CreateBotCount => Some(&mut model.create_bot_count),
+            TextFieldKey::CreateHostname => Some(&mut model.create_hostname),
+            TextFieldKey::CreateMaxPlayers => Some(&mut model.create_max_players_text),
+            TextFieldKey::CreatePassword => Some(&mut model.create_password),
+            _ => None,
+        };
+        if let Some(buf) = target_buf {
+            for &key in keyboard.get_just_pressed() {
+                if key == KeyCode::Backspace {
+                    buf.pop();
+                } else if key == KeyCode::Enter || key == KeyCode::Escape {
+                    model.focused_text_field = None;
+                    break;
+                } else if let Some(ch) = keycode_to_char(key, shift)
+                    && buf.len() < 32
+                {
+                    buf.push(ch);
+                }
+            }
+        }
+    }
+
+    for (interaction, mut btn, mut bg) in &mut ui.btn_q {
+        match interaction {
+            Interaction::Pressed => {
+                bg.0 = c.win_bg;
+                if !btn.was_pressed {
+                    btn.was_pressed = true;
+                    audio_events.send(VguiAudioEvent {
+                        sound_path: "UI/buttonclick.wav".to_string(),
+                    });
+                    dispatch_dialog_action(
+                        btn.action.clone(),
+                        &mut model,
+                        &mut cvars,
+                        &mut dialogs,
+                        &mut bind_events,
+                        &mut map_events,
+                        &match_vm,
+                    );
+                }
+            }
+            Interaction::Hovered => {
+                btn.was_pressed = false;
+                bg.0 = c.armed_bg;
+            }
+            Interaction::None => {
+                btn.was_pressed = false;
+                bg.0 = c.ctrl_bg;
+            }
+        }
+    }
+
+    for (interaction, mut tab) in &mut ui.tab_q {
+        if *interaction == Interaction::Pressed {
+            if !tab.was_pressed {
+                tab.was_pressed = true;
+                audio_events.send(VguiAudioEvent {
+                    sound_path: "UI/buttonclick.wav".to_string(),
+                });
+                match tab.group {
+                    TabGroup::Options => model.options_tab = OptionsTab::from_index(tab.index),
+                    TabGroup::CreateGame => model.create_game_tab = tab.index,
+                    TabGroup::ServerBrowser => {
+                        model.browser_tab = ServerBrowserTab::from_index(tab.index);
+                    }
+                }
+            }
+        } else {
+            tab.was_pressed = false;
+        }
+    }
+
+    for (interaction, mut chk) in &mut ui.check_q {
+        if *interaction == Interaction::Pressed {
+            if !chk.was_pressed {
+                chk.was_pressed = true;
+                audio_events.send(VguiAudioEvent {
+                    sound_path: "UI/buttonclick.wav".to_string(),
+                });
+                dispatch_dialog_action(
+                    chk.action.clone(),
+                    &mut model,
+                    &mut cvars,
+                    &mut dialogs,
+                    &mut bind_events,
+                    &mut map_events,
+                    &match_vm,
+                );
+            }
+        } else {
+            chk.was_pressed = false;
+        }
+    }
+
+    for (interaction, mut rad) in &mut ui.radio_q {
+        if *interaction == Interaction::Pressed {
+            if !rad.was_pressed {
+                rad.was_pressed = true;
+                audio_events.send(VguiAudioEvent {
+                    sound_path: "UI/buttonclick.wav".to_string(),
+                });
+                dispatch_dialog_action(
+                    rad.action.clone(),
+                    &mut model,
+                    &mut cvars,
+                    &mut dialogs,
+                    &mut bind_events,
+                    &mut map_events,
+                    &match_vm,
+                );
+            }
+        } else {
+            rad.was_pressed = false;
+        }
+    }
+
+    for (interaction, entry) in &ui.entry_q {
+        if *interaction == Interaction::Pressed && entry.editable {
+            model.focused_text_field = Some(entry.key);
+        }
+    }
+
+    for (interaction, row) in &ui.row_q {
+        if *interaction == Interaction::Pressed {
+            match row.kind {
+                SelectableRowKind::KeyBind => model.selected_bind_idx = row.index,
+                SelectableRowKind::Server => {
+                    let filtered = filtered_servers(&model);
+                    if let Some(&(real_idx, _)) = filtered.get(row.index) {
+                        model.selected_server_idx = Some(real_idx);
+                    }
+                }
+                SelectableRowKind::Player => model.selected_player_idx = row.index,
+            }
+        }
+    }
+
+    if let Ok(win) = windows.get_single()
+        && let Some(cursor) = win.cursor_position()
+    {
+        for (interaction, track, gt, computed) in &ui.slider_q {
+            if *interaction == Interaction::Pressed {
+                let w = computed.size().x.max(1.0);
+                let left_x = gt.translation().x - w * 0.5;
+                let t = ((cursor.x - left_x) / w).clamp(0.0, 1.0);
+                let val = track.min + t * (track.max - track.min);
+                match track.key {
+                    SliderKey::Sensitivity => cvars.sensitivity = val,
+                    SliderKey::Volume => cvars.volume = val,
+                    SliderKey::MusicVolume => cvars.mp3volume = val,
+                    SliderKey::Gamma => cvars.gamma = val,
+                    SliderKey::VoiceReceive => model.voice_receive_volume = val,
+                }
+            }
+        }
+    }
+}
+
+#[allow(clippy::struct_field_names)]
+#[derive(SystemParam)]
+pub struct WidgetSyncQueries<'w, 's> {
+    tab_btn_q: Query<
+        'w,
+        's,
+        (&'static VguiTabButton, &'static mut BackgroundColor),
+        Without<VguiSelectableRow>,
+    >,
+    pane_q: Query<
+        'w,
+        's,
+        (&'static VguiTabPane, &'static mut Node),
+        (Without<VguiSliderThumb>, Without<VguiTabButton>),
+    >,
+    check_q: Query<
+        'w,
+        's,
+        (&'static VguiCheckMark, &'static mut Text),
+        (
+            Without<VguiTextEntryLabel>,
+            Without<VguiSliderReadout>,
+            Without<VguiKeyBindCell>,
+            Without<VguiKeyBindCaptureHint>,
+            Without<VguiServerRowCell>,
+            Without<VguiPlayerRowCell>,
+        ),
+    >,
+    radio_q: Query<'w, 's, (&'static VguiRadioDot, &'static mut Visibility)>,
+    entry_label_q: Query<
+        'w,
+        's,
+        (&'static VguiTextEntryLabel, &'static mut Text),
+        (
+            Without<VguiCheckMark>,
+            Without<VguiSliderReadout>,
+            Without<VguiKeyBindCell>,
+            Without<VguiKeyBindCaptureHint>,
+            Without<VguiServerRowCell>,
+            Without<VguiPlayerRowCell>,
+        ),
+    >,
+    slider_thumb_q:
+        Query<'w, 's, (&'static VguiSliderThumb, &'static mut Node), Without<VguiTabPane>>,
+    slider_readout_q: Query<
+        'w,
+        's,
+        (&'static VguiSliderReadout, &'static mut Text),
+        (
+            Without<VguiCheckMark>,
+            Without<VguiTextEntryLabel>,
+            Without<VguiKeyBindCell>,
+            Without<VguiKeyBindCaptureHint>,
+            Without<VguiServerRowCell>,
+            Without<VguiPlayerRowCell>,
+        ),
+    >,
+    row_bg_q: Query<
+        'w,
+        's,
+        (&'static VguiSelectableRow, &'static mut BackgroundColor),
+        Without<VguiTabButton>,
+    >,
+    bind_cell_q: Query<
+        'w,
+        's,
+        (&'static VguiKeyBindCell, &'static mut Text),
+        (
+            Without<VguiCheckMark>,
+            Without<VguiTextEntryLabel>,
+            Without<VguiSliderReadout>,
+            Without<VguiKeyBindCaptureHint>,
+            Without<VguiServerRowCell>,
+            Without<VguiPlayerRowCell>,
+        ),
+    >,
+    bind_hint_q: Query<
+        'w,
+        's,
+        &'static mut Text,
+        (
+            With<VguiKeyBindCaptureHint>,
+            Without<VguiCheckMark>,
+            Without<VguiTextEntryLabel>,
+            Without<VguiSliderReadout>,
+            Without<VguiKeyBindCell>,
+            Without<VguiServerRowCell>,
+            Without<VguiPlayerRowCell>,
+        ),
+    >,
+    server_cell_q: Query<
+        'w,
+        's,
+        (&'static VguiServerRowCell, &'static mut Text),
+        (
+            Without<VguiCheckMark>,
+            Without<VguiTextEntryLabel>,
+            Without<VguiSliderReadout>,
+            Without<VguiKeyBindCell>,
+            Without<VguiKeyBindCaptureHint>,
+            Without<VguiPlayerRowCell>,
+        ),
+    >,
+    player_cell_q: Query<
+        'w,
+        's,
+        (&'static VguiPlayerRowCell, &'static mut Text),
+        (
+            Without<VguiCheckMark>,
+            Without<VguiTextEntryLabel>,
+            Without<VguiSliderReadout>,
+            Without<VguiKeyBindCell>,
+            Without<VguiKeyBindCaptureHint>,
+            Without<VguiServerRowCell>,
+        ),
+    >,
+}
+
+#[allow(clippy::too_many_lines)]
+pub fn sync_vgui_dialog_widgets_system(
+    dialogs: Res<VguiDialogState>,
+    schemes: Res<VguiSchemes>,
+    model: Res<VguiDialogsModel>,
+    cvars: Res<LiveCvarView>,
+    match_vm: Res<VguiMatchViewModel>,
+    mut q: WidgetSyncQueries,
+) {
+    if !dialogs.any_open() {
+        return;
+    }
+    let c = TrackerColors::from_schemes(&schemes);
+
+    for (tab, mut bg) in &mut q.tab_btn_q {
+        let active = match tab.group {
+            TabGroup::Options => model.options_tab.to_index() == tab.index,
+            TabGroup::CreateGame => model.create_game_tab == tab.index,
+            TabGroup::ServerBrowser => model.browser_tab.to_index() == tab.index,
+        };
+        bg.0 = if active { c.ctrl_bg } else { c.win_bg };
+    }
+
+    for (pane, mut node) in &mut q.pane_q {
+        let active = match pane.group {
+            TabGroup::Options => model.options_tab.to_index() == pane.index,
+            TabGroup::CreateGame => model.create_game_tab == pane.index,
+            TabGroup::ServerBrowser => true,
+        };
+        node.display = if active { Display::Flex } else { Display::None };
+    }
+
+    for (chk, mut txt) in &mut q.check_q {
+        let checked = match chk.0 {
+            CheckStateKey::RawInput => cvars.m_rawinput,
+            CheckStateKey::MouseFilter => cvars.m_filter,
+            CheckStateKey::Fullscreen => cvars.fullscreen,
+            CheckStateKey::RightHand => cvars.cl_righthand,
+            CheckStateKey::CrosshairTranslucent => cvars.cl_crosshair_translucent,
+            CheckStateKey::VoiceEnable => model.voice_enabled,
+            CheckStateKey::CreateEnableBots => model.create_bots_enabled,
+            CheckStateKey::CreateSvLan => model.create_sv_lan,
+            CheckStateKey::BotFlag(bit) => (model.create_bot_flags & (1u16 << bit)) != 0,
+            CheckStateKey::ServerFilterNonEmpty => model.filter_non_empty,
+        };
+        let mark = if checked { "x" } else { "" };
+        if **txt != mark {
+            (**txt) = mark.to_string();
+        }
+    }
+
+    for (dot, mut vis) in &mut q.radio_q {
+        let next = if model.create_bot_difficulty == dot.0 {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+        if *vis != next {
+            *vis = next;
+        }
+    }
+
+    for (lbl, mut txt) in &mut q.entry_label_q {
+        let val: String = match lbl.0 {
+            TextFieldKey::OptionsPlayerName => model.player_name.clone(),
+            TextFieldKey::CreateBotCount => model.create_bot_count.clone(),
+            TextFieldKey::CreateHostname => model.create_hostname.clone(),
+            TextFieldKey::CreateMaxPlayers => model.create_max_players_text.clone(),
+            TextFieldKey::CreatePassword => "*".repeat(model.create_password.len()),
+            TextFieldKey::ComboMapName => model
+                .available_maps
+                .get(model.selected_map_idx)
+                .cloned()
+                .unwrap_or_else(|| "de_dust2".to_string()),
+            TextFieldKey::ComboResolution => format!("{} x {}", cvars.width, cvars.height),
+            TextFieldKey::ComboCrosshairSize => match cvars.cl_crosshair_size.as_str() {
+                "small" => "Маленький".to_string(),
+                "medium" => "Средний".to_string(),
+                "large" => "Большой".to_string(),
+                _ => "Авто-размер".to_string(),
+            },
+        };
+        if **txt != val {
+            (**txt) = val;
+        }
+    }
+
+    let slider_pct = |key: SliderKey| -> (f32, String) {
+        match key {
+            SliderKey::Sensitivity => (
+                ((cvars.sensitivity - 0.2) / 19.8).clamp(0.0, 1.0),
+                format!("{:.1}", cvars.sensitivity),
+            ),
+            SliderKey::Volume => (
+                cvars.volume.clamp(0.0, 1.0),
+                format!("{:.0}%", cvars.volume * 100.0),
+            ),
+            SliderKey::MusicVolume => (
+                cvars.mp3volume.clamp(0.0, 1.0),
+                format!("{:.0}%", cvars.mp3volume * 100.0),
+            ),
+            SliderKey::Gamma => (
+                ((cvars.gamma - 0.5) / 2.5).clamp(0.0, 1.0),
+                format!("{:.2}", cvars.gamma),
+            ),
+            SliderKey::VoiceReceive => (
+                model.voice_receive_volume.clamp(0.0, 1.0),
+                format!("{:.0}%", model.voice_receive_volume * 100.0),
+            ),
+        }
+    };
+
+    for (thumb, mut node) in &mut q.slider_thumb_q {
+        let (pct, _) = slider_pct(thumb.0);
+        node.left = Val::Percent((pct * 94.0).clamp(0.0, 94.0));
+    }
+    for (ro, mut txt) in &mut q.slider_readout_q {
+        let (_, s) = slider_pct(ro.0);
+        if **txt != s {
+            (**txt) = s;
+        }
+    }
+
+    let filtered = filtered_servers(&model);
+    for (row, mut bg) in &mut q.row_bg_q {
+        let selected = match row.kind {
+            SelectableRowKind::KeyBind => model.selected_bind_idx == row.index,
+            SelectableRowKind::Server => filtered
+                .get(row.index)
+                .is_some_and(|(real_idx, _)| model.selected_server_idx == Some(*real_idx)),
+            SelectableRowKind::Player => model.selected_player_idx == row.index,
+        };
+        bg.0 = if selected { c.select_bg } else { Color::NONE };
+    }
+
+    for (cell, mut txt) in &mut q.bind_cell_q {
+        let val = model.key_binds.get(cell.row_idx).map_or("", |r| {
+            if cell.is_key_col {
+                if r.trigger.is_empty() {
+                    "<нет>"
+                } else {
+                    r.trigger.as_str()
+                }
+            } else {
+                r.label
+            }
+        });
+        if **txt != val {
+            (**txt) = val.to_string();
+        }
+    }
+
+    let hint_str = if model.capturing_bind_idx.is_some() {
+        "Нажмите клавишу (Esc — отмена)..."
+    } else {
+        ""
+    };
+    for mut txt in &mut q.bind_hint_q {
+        if **txt != hint_str {
+            (**txt) = hint_str.to_string();
+        }
+    }
+
+    for (cell, mut txt) in &mut q.server_cell_q {
+        let val = filtered
+            .get(cell.row_idx)
+            .map_or_else(String::new, |(_, srv)| match cell.col_idx {
+                0 => srv.name.clone(),
+                1 => srv.address.clone(),
+                2 => srv.game.clone(),
+                3 => srv.players.clone(),
+                4 => srv.map.clone(),
+                _ => srv.ping.to_string(),
+            });
+        if **txt != val {
+            (**txt) = val;
+        }
+    }
+
+    for (cell, mut txt) in &mut q.player_cell_q {
+        let val = if match_vm.players.is_empty() && cell.row_idx == 0 {
+            let name = if match_vm.local_player_name.is_empty() {
+                "LocalPlayer"
+            } else {
+                match_vm.local_player_name.as_str()
+            };
+            let team = match match_vm.local_team {
+                CsTeam::Terrorist => "T",
+                CsTeam::CounterTerrorist => "CT",
+                CsTeam::Spectator => "Spec",
+                CsTeam::Unassigned => "-",
+            };
+            match cell.col_idx {
+                0 => name.to_string(),
+                1 => team.to_string(),
+                2 => match_vm.local_frags.to_string(),
+                _ => "Активен".to_string(),
+            }
+        } else {
+            match_vm
+                .players
+                .get(cell.row_idx)
+                .map_or_else(String::new, |p| {
+                    let team = match p.team {
+                        CsTeam::Terrorist => "T",
+                        CsTeam::CounterTerrorist => "CT",
+                        CsTeam::Spectator => "Spec",
+                        CsTeam::Unassigned => "-",
+                    };
+                    let muted = model.muted_player_ids.contains(&p.id) || p.muted;
+                    match cell.col_idx {
+                        0 => p.name.clone(),
+                        1 => team.to_string(),
+                        2 => p.frags.to_string(),
+                        _ => if muted {
+                            "Заглушен"
+                        } else {
+                            "Активен"
+                        }
+                        .to_string(),
+                    }
+                })
+        };
+        if **txt != val {
+            (**txt) = val;
+        }
+    }
+}
