@@ -54,6 +54,7 @@ pub struct VguiIcons {
     pub resizer_icon: Option<Handle<Image>>,
     pub up_icon: Option<Handle<Image>>,
     pub down_icon: Option<Handle<Image>>,
+    pub check_icon: Option<Handle<Image>>,
 }
 
 /// Identifies a floating VGUI2 window for dragging, closing, and resizing.
@@ -442,6 +443,7 @@ fn load_or_fallback_vgui_icons(sp: &VguiSearchPaths, images: &mut Assets<Image>)
             .or_else(|| Some(images.add(make_procedural_arrow_icon(true)))),
         down_icon: vdf::load_vgui_tga("resource/icon_down.tga", sp, images)
             .or_else(|| Some(images.add(make_procedural_arrow_icon(false)))),
+        check_icon: Some(images.add(make_procedural_check_icon())),
     }
 }
 
@@ -527,6 +529,36 @@ pub fn make_procedural_arrow_icon(up: bool) -> Image {
         }
     }
     make_rgba_icon_image(12, 12, buf)
+}
+
+/// Generates a crisp 10x10 VGUI2 checkmark icon matching CS 1.6 CheckButton.
+#[must_use]
+pub fn make_procedural_check_icon() -> Image {
+    let w = 10usize;
+    let mut buf = vec![0u8; w * w * 4];
+    let fg = [196, 181, 80, 255]; // TrackerScheme ControlText / Selected gold
+    let pts = [
+        (1, 5),
+        (2, 6),
+        (3, 7),
+        (4, 6),
+        (5, 5),
+        (6, 4),
+        (7, 3),
+        (8, 2),
+        (1, 6),
+        (2, 7),
+        (3, 8),
+        (4, 7),
+        (5, 6),
+        (6, 5),
+        (7, 4),
+        (8, 3),
+    ];
+    for (x, y) in pts {
+        set_px(&mut buf, w, x, y, fg);
+    }
+    make_rgba_icon_image(10, 10, buf)
 }
 
 /// Generates a crisp 16x16 VGUI2 titlebar emblem fallback.
@@ -1200,6 +1232,10 @@ mod tests {
         assert!(
             icons.down_icon.is_some(),
             "down_icon must have procedural fallback"
+        );
+        assert!(
+            icons.check_icon.is_some(),
+            "check_icon must have procedural fallback"
         );
 
         let images = app.world().resource::<Assets<Image>>();

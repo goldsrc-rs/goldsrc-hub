@@ -11,9 +11,9 @@ use bevy::ui::FocusPolicy;
 use crate::contracts::VguiSearchPaths;
 use crate::dialogs::DialogButtonAction;
 use crate::dialogs::widgets::{
-    CheckStateKey, SliderKey, TextFieldKey, TrackerColors, VguiCheckBox, VguiCheckMark,
-    VguiRadioButton, VguiRadioDot, VguiSliderReadout, VguiSliderThumb, VguiSliderTrack,
-    VguiTextEntry, VguiTextEntryLabel,
+    CheckStateKey, SliderKey, TextFieldKey, TrackerColors, VguiCheckBox, VguiCheckLabel,
+    VguiCheckMark, VguiRadioButton, VguiRadioDot, VguiSliderReadout, VguiSliderThumb,
+    VguiSliderTrack, VguiTextEntry, VguiTextEntryLabel,
 };
 use crate::res_layout::{ResControlSpec, load_res_controls, parse_res_controls};
 use crate::vdf::VguiLocalization;
@@ -263,7 +263,6 @@ pub(crate) fn spawn_res_page_controls<F>(
                                 height: Val::Px(h),
                                 align_items: AlignItems::Center,
                                 padding: UiRect::horizontal(Val::Px(6.0)),
-                                overflow: Overflow::clip(),
                                 ..default()
                             },
                             BackgroundColor(c.list_bg),
@@ -303,7 +302,6 @@ pub(crate) fn spawn_res_page_controls<F>(
                                 align_items: AlignItems::Center,
                                 justify_content: JustifyContent::SpaceBetween,
                                 padding: UiRect::left(Val::Px(6.0)),
-                                overflow: Overflow::clip(),
                                 ..default()
                             },
                             BackgroundColor(c.list_bg),
@@ -384,15 +382,17 @@ pub(crate) fn spawn_res_page_controls<F>(
                                 spawn_vgui_bevel_borders(bx, c.dark, c.bright);
                                 bx.spawn((
                                     VguiCheckMark(key),
+                                    ImageNode::default(),
                                     Node {
-                                        width: Val::Px(8.0),
-                                        height: Val::Px(8.0),
+                                        width: Val::Px(10.0),
+                                        height: Val::Px(10.0),
                                         ..default()
                                     },
-                                    BackgroundColor(c.gold),
+                                    Visibility::Hidden,
                                 ));
                             });
                             row.spawn((
+                                VguiCheckLabel(key),
                                 Text::new(label),
                                 TextFont {
                                     font: font.clone(),

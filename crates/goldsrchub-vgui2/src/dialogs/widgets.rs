@@ -44,6 +44,12 @@ pub struct VguiTabButton {
     pub was_pressed: bool,
 }
 
+#[derive(Component, Debug, Clone, Copy)]
+pub struct VguiTabLabel {
+    pub group: TabGroup,
+    pub index: usize,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TabGroup {
     Options,
@@ -79,6 +85,9 @@ pub enum CheckStateKey {
 
 #[derive(Component, Debug, Clone, Copy)]
 pub struct VguiCheckMark(pub CheckStateKey);
+
+#[derive(Component, Debug, Clone, Copy)]
+pub struct VguiCheckLabel(pub CheckStateKey);
 
 #[derive(Component, Debug, Clone)]
 pub struct VguiRadioButton {
@@ -240,6 +249,7 @@ pub(super) fn spawn_tab_strip(
                         FocusPolicy::Pass,
                     ));
                     tab.spawn((
+                        VguiTabLabel { group, index: idx },
                         Text::new(label),
                         TextFont {
                             font: font.clone(),
@@ -292,16 +302,17 @@ pub(super) fn spawn_check_button(
                 spawn_vgui_bevel_borders(box_node, c.dark, c.bright);
                 box_node.spawn((
                     VguiCheckMark(key),
-                    Text::new(""),
-                    TextFont {
-                        font: font.clone(),
-                        font_size: 11.0,
-                        font_smoothing: bevy::text::FontSmoothing::None,
+                    ImageNode::default(),
+                    Node {
+                        width: Val::Px(10.0),
+                        height: Val::Px(10.0),
+                        ..default()
                     },
-                    TextColor(c.gold),
+                    Visibility::Hidden,
                 ));
             });
             row.spawn((
+                VguiCheckLabel(key),
                 Text::new(label),
                 TextFont {
                     font: font.clone(),

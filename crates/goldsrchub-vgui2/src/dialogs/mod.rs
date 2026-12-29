@@ -37,10 +37,10 @@ use options::default_cs16_bind_rows;
 use server_browser::{default_sample_servers, filtered_servers};
 use widgets::{
     CheckStateKey, MAX_COMBO_VISIBLE_ROWS, SelectableRowKind, SliderKey, TabGroup, TextFieldKey,
-    TrackerColors, VguiCheckBox, VguiCheckMark, VguiComboBoxAnchor, VguiComboDropdownItem,
-    VguiComboDropdownItemLabel, VguiComboDropdownOverlay, VguiRadioButton, VguiRadioDot,
-    VguiSelectableRow, VguiSliderReadout, VguiSliderThumb, VguiSliderTrack, VguiTabButton,
-    VguiTabPane, VguiTextEntry, VguiTextEntryLabel,
+    TrackerColors, VguiCheckBox, VguiCheckLabel, VguiCheckMark, VguiComboBoxAnchor,
+    VguiComboDropdownItem, VguiComboDropdownItemLabel, VguiComboDropdownOverlay, VguiRadioButton,
+    VguiRadioDot, VguiSelectableRow, VguiSliderReadout, VguiSliderThumb, VguiSliderTrack,
+    VguiTabButton, VguiTabLabel, VguiTabPane, VguiTextEntry, VguiTextEntryLabel,
 };
 
 #[allow(clippy::struct_excessive_bools)]
@@ -440,6 +440,7 @@ pub fn spawn_vgui_dialogs_system(
     spawn_combo_dropdown_overlay(&mut commands, &schemes, font);
 }
 
+#[allow(clippy::too_many_lines)]
 fn spawn_combo_dropdown_overlay(
     commands: &mut Commands,
     schemes: &VguiSchemes,
@@ -454,47 +455,133 @@ fn spawn_combo_dropdown_overlay(
                 left: Val::Px(0.0),
                 top: Val::Px(0.0),
                 width: Val::Px(180.0),
-                flex_direction: FlexDirection::Column,
+                flex_direction: FlexDirection::Row,
                 padding: UiRect::all(Val::Px(1.0)),
-                overflow: Overflow::clip(),
                 ..default()
             },
-            BackgroundColor(c.list_bg),
+            BackgroundColor(c.ctrl_bg),
             GlobalZIndex(180),
             Visibility::Hidden,
         ))
         .with_children(|pop| {
-            spawn_vgui_bevel_borders(pop, c.dark, c.bright);
-            for row_idx in 0..MAX_COMBO_VISIBLE_ROWS {
-                pop.spawn((
-                    VguiComboDropdownItem {
-                        row_idx,
-                        was_pressed: false,
-                    },
-                    Button,
+            spawn_vgui_bevel_borders(pop, c.bright, c.dark);
+            pop.spawn(Node {
+                flex_grow: 1.0,
+                flex_direction: FlexDirection::Column,
+                overflow: Overflow::clip(),
+                ..default()
+            })
+            .with_children(|list| {
+                for row_idx in 0..MAX_COMBO_VISIBLE_ROWS {
+                    list.spawn((
+                        VguiComboDropdownItem {
+                            row_idx,
+                            was_pressed: false,
+                        },
+                        Button,
+                        Node {
+                            width: Val::Percent(100.0),
+                            height: Val::Px(20.0),
+                            padding: UiRect::horizontal(Val::Px(6.0)),
+                            align_items: AlignItems::Center,
+                            overflow: Overflow::clip(),
+                            ..default()
+                        },
+                        BackgroundColor(Color::NONE),
+                    ))
+                    .with_children(|btn| {
+                        btn.spawn((
+                            VguiComboDropdownItemLabel(row_idx),
+                            Text::new(""),
+                            TextFont {
+                                font: font.clone(),
+                                font_size: 12.0,
+                                font_smoothing: bevy::text::FontSmoothing::None,
+                            },
+                            TextColor(c.text),
+                        ));
+                    });
+                }
+            });
+            // Right-side VGUI2 scrollbar matching original CS 1.6 ComboBox menu
+            pop.spawn((
+                Node {
+                    width: Val::Px(16.0),
+                    flex_direction: FlexDirection::Column,
+                    justify_content: JustifyContent::SpaceBetween,
+                    align_items: AlignItems::Stretch,
+                    ..default()
+                },
+                BackgroundColor(c.win_bg),
+            ))
+            .with_children(|sb| {
+                spawn_vgui_bevel_borders(sb, c.dark, c.bright);
+                sb.spawn((
                     Node {
-                        width: Val::Percent(100.0),
-                        height: Val::Px(20.0),
-                        padding: UiRect::horizontal(Val::Px(6.0)),
+                        width: Val::Px(16.0),
+                        height: Val::Px(16.0),
+                        justify_content: JustifyContent::Center,
                         align_items: AlignItems::Center,
-                        overflow: Overflow::clip(),
                         ..default()
                     },
-                    BackgroundColor(Color::NONE),
+                    BackgroundColor(c.ctrl_bg),
                 ))
-                .with_children(|btn| {
-                    btn.spawn((
-                        VguiComboDropdownItemLabel(row_idx),
-                        Text::new(""),
-                        TextFont {
-                            font: font.clone(),
-                            font_size: 12.0,
-                            font_smoothing: bevy::text::FontSmoothing::None,
+                .with_children(|up| {
+                    spawn_vgui_bevel_borders(up, c.bright, c.dark);
+                    up.spawn((
+                        crate::VguiUpIconSlot,
+                        ImageNode::default(),
+                        Node {
+                            width: Val::Px(10.0),
+                            height: Val::Px(10.0),
+                            ..default()
                         },
-                        TextColor(c.text),
+                        Visibility::Hidden,
                     ));
                 });
-            }
+                sb.spawn(Node {
+                    flex_grow: 1.0,
+                    padding: UiRect::all(Val::Px(1.0)),
+                    ..default()
+                })
+                .with_children(|track| {
+                    track
+                        .spawn((
+                            Node {
+                                width: Val::Percent(100.0),
+                                height: Val::Percent(35.0),
+                                ..default()
+                            },
+                            BackgroundColor(c.ctrl_bg),
+                        ))
+                        .with_children(|thumb| {
+                            spawn_vgui_bevel_borders(thumb, c.bright, c.dark);
+                        });
+                });
+                sb.spawn((
+                    Node {
+                        width: Val::Px(16.0),
+                        height: Val::Px(16.0),
+                        justify_content: JustifyContent::Center,
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                    BackgroundColor(c.ctrl_bg),
+                ))
+                .with_children(|dn| {
+                    spawn_vgui_bevel_borders(dn, c.bright, c.dark);
+                    dn.spawn((
+                        crate::VguiDownIconSlot,
+                        ImageNode::default(),
+                        Node {
+                            width: Val::Px(10.0),
+                            height: Val::Px(10.0),
+                            ..default()
+                        },
+                        Visibility::Hidden,
+                    ));
+                });
+            });
         });
 }
 
@@ -989,6 +1076,8 @@ pub struct WidgetSyncQueries<'w, 's> {
         (&'static VguiTabButton, &'static mut BackgroundColor),
         Without<VguiSelectableRow>,
     >,
+    tab_label_q:
+        Query<'w, 's, (&'static VguiTabLabel, &'static mut TextColor), Without<VguiCheckLabel>>,
     pane_q: Query<
         'w,
         's,
@@ -998,8 +1087,20 @@ pub struct WidgetSyncQueries<'w, 's> {
     check_q: Query<
         'w,
         's,
-        (&'static VguiCheckMark, &'static mut Text),
         (
+            &'static VguiCheckMark,
+            &'static mut ImageNode,
+            &'static mut Visibility,
+        ),
+        (Without<VguiRadioDot>, Without<VguiComboDropdownOverlay>),
+    >,
+    check_label_q: Query<
+        'w,
+        's,
+        (&'static VguiCheckLabel, &'static mut TextColor),
+        (
+            Without<VguiTabLabel>,
+            Without<VguiCheckMark>,
             Without<VguiTextEntryLabel>,
             Without<VguiSliderReadout>,
             Without<VguiKeyBindCell>,
@@ -1107,6 +1208,7 @@ pub struct WidgetSyncQueries<'w, 's> {
             Without<VguiSliderThumb>,
             Without<VguiComboDropdownItem>,
             Without<VguiRadioDot>,
+            Without<VguiCheckMark>,
         ),
     >,
     combo_anchor_q: Query<
@@ -1148,6 +1250,7 @@ pub struct WidgetSyncQueries<'w, 's> {
 pub fn sync_vgui_dialog_widgets_system(
     dialogs: Res<VguiDialogState>,
     schemes: Res<VguiSchemes>,
+    icons: Res<crate::VguiIcons>,
     model: Res<VguiDialogsModel>,
     cvars: Res<LiveCvarView>,
     match_vm: Res<VguiMatchViewModel>,
@@ -1172,6 +1275,18 @@ pub fn sync_vgui_dialog_widgets_system(
         bg.0 = if active { c.ctrl_bg } else { c.win_bg };
     }
 
+    for (tab_lbl, mut color) in &mut q.tab_label_q {
+        let active = match tab_lbl.group {
+            TabGroup::Options => model.options_tab.to_index() == tab_lbl.index,
+            TabGroup::CreateGame => model.create_game_tab == tab_lbl.index,
+            TabGroup::ServerBrowser => model.browser_tab.to_index() == tab_lbl.index,
+        };
+        let next = if active { c.gold } else { c.text };
+        if color.0 != next {
+            color.0 = next;
+        }
+    }
+
     for (pane, mut node) in &mut q.pane_q {
         let active = match pane.group {
             TabGroup::Options => model.options_tab.to_index() == pane.index,
@@ -1181,22 +1296,39 @@ pub fn sync_vgui_dialog_widgets_system(
         node.display = if active { Display::Flex } else { Display::None };
     }
 
-    for (chk, mut txt) in &mut q.check_q {
-        let checked = match chk.0 {
-            CheckStateKey::RawInput => cvars.m_rawinput,
-            CheckStateKey::MouseFilter => cvars.m_filter,
-            CheckStateKey::Fullscreen => cvars.fullscreen,
-            CheckStateKey::RightHand => cvars.cl_righthand,
-            CheckStateKey::CrosshairTranslucent => cvars.cl_crosshair_translucent,
-            CheckStateKey::VoiceEnable => model.voice_enabled,
-            CheckStateKey::CreateEnableBots => model.create_bots_enabled,
-            CheckStateKey::CreateSvLan => model.create_sv_lan,
-            CheckStateKey::BotFlag(bit) => (model.create_bot_flags & (1u16 << bit)) != 0,
-            CheckStateKey::ServerFilterNonEmpty => model.filter_non_empty,
+    let check_state = |key: CheckStateKey| match key {
+        CheckStateKey::RawInput => cvars.m_rawinput,
+        CheckStateKey::MouseFilter => cvars.m_filter,
+        CheckStateKey::Fullscreen => cvars.fullscreen,
+        CheckStateKey::RightHand => cvars.cl_righthand,
+        CheckStateKey::CrosshairTranslucent => cvars.cl_crosshair_translucent,
+        CheckStateKey::VoiceEnable => model.voice_enabled,
+        CheckStateKey::CreateEnableBots => model.create_bots_enabled,
+        CheckStateKey::CreateSvLan => model.create_sv_lan,
+        CheckStateKey::BotFlag(bit) => (model.create_bot_flags & (1u16 << bit)) != 0,
+        CheckStateKey::ServerFilterNonEmpty => model.filter_non_empty,
+    };
+
+    for (chk, mut img, mut vis) in &mut q.check_q {
+        if let Some(ref handle) = icons.check_icon
+            && img.image != *handle
+        {
+            img.image = handle.clone();
+        }
+        let next = if check_state(chk.0) {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
         };
-        let mark = if checked { "x" } else { "" };
-        if **txt != mark {
-            (**txt) = mark.to_string();
+        if *vis != next {
+            *vis = next;
+        }
+    }
+
+    for (lbl, mut color) in &mut q.check_label_q {
+        let next = if check_state(lbl.0) { c.gold } else { c.text };
+        if color.0 != next {
+            color.0 = next;
         }
     }
 
@@ -1382,9 +1514,11 @@ pub fn sync_vgui_dialog_widgets_system(
         let anchor = q.combo_anchor_q.iter().find(|(a, _, _)| a.0 == open_key);
         for (mut node, mut vis) in &mut q.combo_overlay_q {
             if let Some((_, gt, computed)) = anchor {
-                let sz = computed.size();
-                node.left = Val::Px(gt.translation().x - sz.x * 0.5);
-                node.top = Val::Px(gt.translation().y + sz.y * 0.5);
+                let inv = computed.inverse_scale_factor();
+                let sz = computed.size() * inv;
+                let center = gt.translation().truncate() * inv;
+                node.left = Val::Px(center.x - sz.x * 0.5);
+                node.top = Val::Px(center.y + sz.y * 0.5);
                 node.width = Val::Px(sz.x.max(120.0));
                 *vis = Visibility::Inherited;
             } else {
