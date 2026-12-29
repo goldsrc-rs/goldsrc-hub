@@ -159,7 +159,7 @@ pub fn spawn_text_channel_nodes(commands: &mut Commands, font_res: &HudFontResou
                             TextFont {
                                 font: engine_font.clone(),
                                 font_size: 11.5,
-                                font_smoothing: bevy::text::FontSmoothing::None,
+                                font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                             },
                             TextColor(Color::BLACK),
                             Visibility::Hidden,
@@ -171,7 +171,7 @@ pub fn spawn_text_channel_nodes(commands: &mut Commands, font_res: &HudFontResou
                         TextFont {
                             font: engine_font.clone(),
                             font_size: 11.5,
-                            font_smoothing: bevy::text::FontSmoothing::None,
+                            font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                         },
                         Visibility::Hidden,
                     ))
@@ -183,7 +183,7 @@ pub fn spawn_text_channel_nodes(commands: &mut Commands, font_res: &HudFontResou
                                 TextFont {
                                     font: engine_font.clone(),
                                     font_size: 11.5,
-                                    font_smoothing: bevy::text::FontSmoothing::None,
+                                    font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                                 },
                                 TextColor(Color::srgba(1.0, 0.70, 0.0, 1.0)),
                             ));
@@ -211,7 +211,7 @@ pub fn spawn_text_channel_nodes(commands: &mut Commands, font_res: &HudFontResou
                     TextFont {
                         font: engine_font.clone(),
                         font_size: 11.0,
-                        font_smoothing: bevy::text::FontSmoothing::None,
+                        font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                     },
                     TextColor(Color::srgba(0.94, 0.71, 0.09, 0.96)),
                     Visibility::Hidden,
@@ -261,7 +261,7 @@ pub fn spawn_text_channel_nodes(commands: &mut Commands, font_res: &HudFontResou
                         TextFont {
                             font: engine_font.clone(),
                             font_size: 11.5,
-                            font_smoothing: bevy::text::FontSmoothing::None,
+                            font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                         },
                         TextLayout::new_with_justify(JustifyText::Left),
                         TextColor(Color::BLACK),
@@ -274,7 +274,7 @@ pub fn spawn_text_channel_nodes(commands: &mut Commands, font_res: &HudFontResou
                 TextFont {
                     font: engine_font.clone(),
                     font_size: 11.5,
-                    font_smoothing: bevy::text::FontSmoothing::None,
+                    font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                 },
                 TextLayout::new_with_justify(JustifyText::Left),
                 TextColor(Color::srgba(1.0, 0.72, 0.0, 0.95)),
@@ -289,7 +289,7 @@ pub fn spawn_text_channel_nodes(commands: &mut Commands, font_res: &HudFontResou
         TextFont {
             font: ui_font,
             font_size: 10.5,
-            font_smoothing: bevy::text::FontSmoothing::None,
+            font_smoothing: bevy::text::FontSmoothing::AntiAliased,
         },
         TextColor(Color::srgba(0.85, 0.95, 0.70, 0.90)),
         Node {
@@ -332,7 +332,7 @@ pub fn spawn_text_channel_nodes(commands: &mut Commands, font_res: &HudFontResou
                 TextFont {
                     font: engine_font,
                     font_size: 11.5,
-                    font_smoothing: bevy::text::FontSmoothing::None,
+                    font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                 },
                 TextColor(Color::srgba(1.0, 0.70, 0.18, 0.96)),
             ));
@@ -362,7 +362,7 @@ fn spawn_tutor_overlay(commands: &mut Commands, engine_font: Handle<Font>) {
                 TextFont {
                     font: engine_font,
                     font_size: 11.5,
-                    font_smoothing: bevy::text::FontSmoothing::None,
+                    font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                 },
                 TextLayout::new_with_justify(JustifyText::Center),
                 TextColor(Color::srgba(0.35, 0.95, 0.35, 0.85)),

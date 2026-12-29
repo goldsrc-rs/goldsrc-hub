@@ -140,7 +140,7 @@ pub fn spawn_scoreboard_system(
                     TextFont {
                         font: font.clone(),
                         font_size,
-                        font_smoothing: bevy::text::FontSmoothing::None,
+                        font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                     },
                     TextColor(header_col),
                     TextLayout::new_with_justify(justify),
@@ -189,7 +189,7 @@ pub fn spawn_scoreboard_system(
                     TextFont {
                         font: font.clone(),
                         font_size,
-                        font_smoothing: bevy::text::FontSmoothing::None,
+                        font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                     },
                     TextColor(if sec_id == 2 { header_col } else { sec_col }),
                     Node {
@@ -203,7 +203,7 @@ pub fn spawn_scoreboard_system(
                     TextFont {
                         font: font.clone(),
                         font_size,
-                        font_smoothing: bevy::text::FontSmoothing::None,
+                        font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                     },
                     TextColor(sec_col),
                     TextLayout::new_with_justify(JustifyText::Right),
@@ -222,7 +222,7 @@ pub fn spawn_scoreboard_system(
                     TextFont {
                         font: font.clone(),
                         font_size,
-                        font_smoothing: bevy::text::FontSmoothing::None,
+                        font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                     },
                     TextColor(sec_col),
                     TextLayout::new_with_justify(JustifyText::Right),
@@ -271,7 +271,7 @@ pub fn spawn_scoreboard_system(
                             TextFont {
                                 font: font.clone(),
                                 font_size,
-                                font_smoothing: bevy::text::FontSmoothing::None,
+                                font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                             },
                             TextColor(sec_col),
                             TextLayout::new_with_justify(aligns[c]),

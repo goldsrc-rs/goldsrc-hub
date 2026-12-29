@@ -261,7 +261,7 @@ pub fn spawn_ingame_menus_system(
                 TextFont {
                     font: font.clone(),
                     font_size: 24.0,
-                    font_smoothing: bevy::text::FontSmoothing::None,
+                    font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                 },
                 TextColor(amber),
             ));
@@ -271,7 +271,7 @@ pub fn spawn_ingame_menus_system(
                 TextFont {
                     font: small_font.clone(),
                     font_size: 14.0,
-                    font_smoothing: bevy::text::FontSmoothing::None,
+                    font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                 },
                 TextColor(amber),
                 Node {
@@ -343,7 +343,7 @@ pub fn spawn_ingame_menus_system(
                     TextFont {
                         font: small_font.clone(),
                         font_size: 13.0,
-                        font_smoothing: bevy::text::FontSmoothing::None,
+                        font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                     },
                     TextColor(amber),
                 ));
@@ -406,7 +406,7 @@ pub fn spawn_ingame_menus_system(
                 TextFont {
                     font: font.clone(),
                     font_size: 15.0,
-                    font_smoothing: bevy::text::FontSmoothing::None,
+                    font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                 },
                 TextColor(amber),
             ));
@@ -416,7 +416,7 @@ pub fn spawn_ingame_menus_system(
                 TextFont {
                     font: small_font,
                     font_size: 12.5,
-                    font_smoothing: bevy::text::FontSmoothing::None,
+                    font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                 },
                 TextColor(amber),
             ));

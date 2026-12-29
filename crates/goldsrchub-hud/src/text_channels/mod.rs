@@ -363,11 +363,7 @@ pub(super) fn spawn_client_text_slot(
     font: Handle<Font>,
     font_size: f32,
 ) {
-    let smoothing = if is_dhud {
-        bevy::text::FontSmoothing::AntiAliased
-    } else {
-        bevy::text::FontSmoothing::None
-    };
+    let smoothing = bevy::text::FontSmoothing::AntiAliased;
     commands
         .spawn((
             ClientTextContainerNode { is_dhud, slot },

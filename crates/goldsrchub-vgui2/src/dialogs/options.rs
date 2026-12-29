@@ -344,7 +344,7 @@ pub(super) fn spawn_options_dialog(
                                                         font: font.clone(),
                                                         font_size: 11.0,
                                                         font_smoothing:
-                                                            bevy::text::FontSmoothing::None,
+                                                            bevy::text::FontSmoothing::AntiAliased,
                                                     },
                                                     TextColor(c.text),
                                                 ));
@@ -389,7 +389,7 @@ pub(super) fn spawn_options_dialog(
                                                             font: font.clone(),
                                                             font_size: 11.0,
                                                             font_smoothing:
-                                                                bevy::text::FontSmoothing::None,
+                                                                bevy::text::FontSmoothing::AntiAliased,
                                                         },
                                                         TextColor(c.text),
                                                     ));
@@ -416,7 +416,7 @@ pub(super) fn spawn_options_dialog(
                             TextFont {
                                 font: font.clone(),
                                 font_size: 11.0,
-                                font_smoothing: bevy::text::FontSmoothing::None,
+                                font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                             },
                             TextColor(c.gold),
                         ));
