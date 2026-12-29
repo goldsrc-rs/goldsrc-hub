@@ -37,11 +37,15 @@ pub use vdf::VguiLocalization;
 #[derive(Resource, Debug, Clone)]
 pub struct VguiWindowZOrder {
     pub next_z: i32,
+    pub bring_to_front: Option<VguiWindowKind>,
 }
 
 impl Default for VguiWindowZOrder {
     fn default() -> Self {
-        Self { next_z: 120 }
+        Self {
+            next_z: 120,
+            bring_to_front: None,
+        }
     }
 }
 
@@ -113,6 +117,10 @@ pub struct VguiUpIconSlot;
 
 #[derive(Component)]
 pub struct VguiDownIconSlot;
+
+/// Marker for editable/selectable text regions where the OS cursor should become an I-beam.
+#[derive(Component)]
+pub struct VguiTextCursorZone;
 
 /// Spawns 1px VGUI2 3D bevel borders (`RaisedBorder` / `InsetBorder`) inside a container.
 pub fn spawn_vgui_bevel_borders(parent: &mut ChildBuilder, top_left: Color, bottom_right: Color) {
@@ -232,6 +240,8 @@ impl Plugin for Vgui2Plugin {
                     dialogs::update_vgui_dialogs_system,
                     dialogs::sync_vgui_dialog_widgets_system
                         .after(dialogs::update_vgui_dialogs_system),
+                    dialogs::sync_vgui_combo_scroll_and_text_fx_system
+                        .after(dialogs::sync_vgui_dialog_widgets_system),
                     ingame_menus::update_ingame_menus_system,
                     ingame_menus::update_ingame_info_panel_system
                         .after(ingame_menus::update_ingame_menus_system),
@@ -536,7 +546,7 @@ pub fn make_procedural_arrow_icon(up: bool) -> Image {
 pub fn make_procedural_check_icon() -> Image {
     let w = 10usize;
     let mut buf = vec![0u8; w * w * 4];
-    let fg = [196, 181, 80, 255]; // TrackerScheme ControlText / Selected gold
+    let fg = [255, 255, 255, 255]; // Crisp white checkmark
     let pts = [
         (1, 5),
         (2, 6),
@@ -612,11 +622,18 @@ pub fn find_topmost_window_at_cursor<'a>(
 
 fn bring_newly_shown_windows_to_front_system(
     mut z_order: ResMut<VguiWindowZOrder>,
-    mut win_q: Query<(&Visibility, &mut VguiDraggableWindow, &mut GlobalZIndex)>,
+    mut win_q: Query<(
+        &Visibility,
+        &mut VguiDraggableWindow,
+        &mut GlobalZIndex,
+        Option<&VguiWindowKind>,
+    )>,
 ) {
-    for (vis, mut drag, mut gz) in &mut win_q {
+    let requested = z_order.bring_to_front.take();
+    for (vis, mut drag, mut gz, kind_opt) in &mut win_q {
         let is_visible = *vis != Visibility::Hidden;
-        if is_visible && !drag.prev_visible {
+        let explicitly_requested = requested.is_some() && requested == kind_opt.copied();
+        if (is_visible && !drag.prev_visible) || explicitly_requested {
             z_order.next_z += 1;
             gz.0 = z_order.next_z;
         }
@@ -708,6 +725,7 @@ fn vgui_window_drag_and_resize_system(
     windows: Query<(Entity, &Window), With<PrimaryWindow>>,
     title_q: Query<(&Interaction, &VguiTitleBar)>,
     resize_q: Query<(&Interaction, &VguiResizeHandle)>,
+    text_cursor_q: Query<&Interaction, With<VguiTextCursorZone>>,
     mut win_q: Query<(Entity, &mut Node, &mut VguiDraggableWindow, &Visibility)>,
 ) {
     const EDGE_GRIP: f32 = 6.0;
@@ -760,11 +778,16 @@ fn vgui_window_drag_and_resize_system(
         }
     }
 
+    let hovering_text = text_cursor_q
+        .iter()
+        .any(|i| matches!(i, Interaction::Hovered | Interaction::Pressed));
+
     let cursor_icon = match hover_edges {
         1 | 2 => bevy::window::SystemCursorIcon::EwResize,
         4 | 8 => bevy::window::SystemCursorIcon::NsResize,
         5 | 10 => bevy::window::SystemCursorIcon::NwseResize,
         6 | 9 => bevy::window::SystemCursorIcon::NeswResize,
+        _ if hovering_text => bevy::window::SystemCursorIcon::Text,
         _ => bevy::window::SystemCursorIcon::Default,
     };
     commands
@@ -1331,16 +1354,18 @@ mod tests {
 
     #[test]
     fn test_combo_dropdown_selects_arbitrary_item() {
-        let mut model = dialogs::VguiDialogsModel::default();
-        model.available_maps = vec![
-            "de_dust2".to_string(),
-            "de_inferno".to_string(),
-            "de_nuke".to_string(),
-            "de_train".to_string(),
-            "de_aztec".to_string(),
-        ];
-        model.selected_map_idx = 0;
-        model.open_combo = Some(dialogs::widgets::TextFieldKey::ComboMapName);
+        let mut model = dialogs::VguiDialogsModel {
+            available_maps: vec![
+                "de_dust2".to_string(),
+                "de_inferno".to_string(),
+                "de_nuke".to_string(),
+                "de_train".to_string(),
+                "de_aztec".to_string(),
+            ],
+            selected_map_idx: 0,
+            open_combo: Some(dialogs::widgets::TextFieldKey::ComboMapName),
+            ..Default::default()
+        };
 
         let mut cvars = LiveCvarView::default();
         dialogs::apply_combo_selection(
@@ -1350,5 +1375,48 @@ mod tests {
             &mut cvars,
         );
         assert_eq!(model.selected_map_idx, 3);
+    }
+
+    #[test]
+    fn test_bring_to_front_raises_already_open_window() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        app.init_resource::<ButtonInput<KeyCode>>();
+        app.init_resource::<ButtonInput<MouseButton>>();
+        app.init_resource::<Assets<Image>>();
+        app.add_plugins(Vgui2Plugin);
+        app.update();
+
+        // Open Options first, then CreateGame on top of it
+        app.world_mut()
+            .resource_mut::<VguiDialogState>()
+            .options_open = true;
+        app.update();
+        app.world_mut()
+            .resource_mut::<VguiDialogState>()
+            .create_game_open = true;
+        app.update();
+
+        // Now request bringing already-open Options back to front (simulating clicking GameMenu -> Options)
+        app.world_mut()
+            .resource_mut::<VguiWindowZOrder>()
+            .bring_to_front = Some(VguiWindowKind::Options);
+        app.update();
+
+        let mut q = app.world_mut().query::<(&VguiWindowKind, &GlobalZIndex)>();
+        let z_options = q
+            .iter(app.world())
+            .find(|(k, _)| **k == VguiWindowKind::Options)
+            .map(|(_, gz)| gz.0)
+            .unwrap();
+        let z_create = q
+            .iter(app.world())
+            .find(|(k, _)| **k == VguiWindowKind::CreateGame)
+            .map(|(_, gz)| gz.0)
+            .unwrap();
+        assert!(
+            z_options > z_create,
+            "Clicking menu button for already-open Options must raise it above CreateGame"
+        );
     }
 }

@@ -12,8 +12,9 @@ pub use goldsrchub_vgui2::{
     VguiDownIconSlot, VguiDraggableWindow, VguiFontResources, VguiGameMenuState, VguiIcons,
     VguiInGameActiveButtons, VguiLocalization, VguiMatchViewModel, VguiPlayerInfo,
     VguiResizeHandle, VguiResizerIconSlot, VguiRoundResetEvent, VguiSchemes, VguiSearchPaths,
-    VguiSteamIconSlot, VguiTeamClassState, VguiTitleBar, VguiUpIconSlot, VguiWindowKind, contracts,
-    dialogs, game_menu, ingame_menus, res_layout, scheme, scoreboard, vdf,
+    VguiSteamIconSlot, VguiTeamClassState, VguiTextCursorZone, VguiTitleBar, VguiUpIconSlot,
+    VguiWindowKind, contracts, dialogs, game_menu, ingame_menus, res_layout, scheme, scoreboard,
+    vdf,
 };
 
 use crate::audio::{GameSearchPaths, GoldSrcAudioBank};
@@ -26,8 +27,9 @@ use crate::hud::text_channels::{
 };
 use crate::hud::{
     HudBuyRequestEvent, HudConsoleCloseBtnTag, HudConsoleCloseIconTag, HudConsoleDownIconTag,
-    HudConsoleResizeHandleTag, HudConsoleResizerIconTag, HudConsoleSteamIconTag,
-    HudConsoleSubmitBtnTag, HudConsoleTitleBarTag, HudConsoleUpIconTag, HudConsoleWindowTag,
+    HudConsoleInputBoxTag, HudConsoleResizeHandleTag, HudConsoleResizerIconTag,
+    HudConsoleSteamIconTag, HudConsoleSubmitBtnTag, HudConsoleTitleBarTag, HudConsoleUpIconTag,
+    HudConsoleWindowTag,
 };
 use crate::level::CurrentMapInfo;
 use crate::player::{CameraControlMode, PlayerController};
@@ -114,6 +116,7 @@ fn wire_hud_console_vgui_tags_system(
     bar_q: Query<(Entity, &HudConsoleTitleBarTag)>,
     close_q: Query<(Entity, &HudConsoleCloseBtnTag)>,
     submit_q: Query<Entity, With<HudConsoleSubmitBtnTag>>,
+    input_box_q: Query<Entity, With<HudConsoleInputBoxTag>>,
     resize_q: Query<(Entity, &HudConsoleResizeHandleTag)>,
     steam_q: Query<Entity, With<HudConsoleSteamIconTag>>,
     close_icon_q: Query<Entity, With<HudConsoleCloseIconTag>>,
@@ -144,6 +147,9 @@ fn wire_hud_console_vgui_tags_system(
     }
     for ent in &submit_q {
         commands.entity(ent).insert(VguiConsoleSubmitButton);
+    }
+    for ent in &input_box_q {
+        commands.entity(ent).insert(VguiTextCursorZone);
     }
     for (ent, tag) in &resize_q {
         commands

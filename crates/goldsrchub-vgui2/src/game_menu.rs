@@ -232,7 +232,7 @@ pub fn spawn_game_menu_system(
                     TextFont {
                         font: ui_font.clone(),
                         font_size: menu_tall,
-                        font_smoothing: bevy::text::FontSmoothing::None,
+                        font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                     },
                     TextColor(text_color),
                 ));
@@ -325,7 +325,7 @@ pub fn spawn_game_menu_system(
                 TextFont {
                     font: ui_font,
                     font_size: menu_tall,
-                    font_smoothing: bevy::text::FontSmoothing::None,
+                    font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                 },
                 TextColor(text_color),
             ));
@@ -399,6 +399,7 @@ pub struct GameMenuUiQueries<'w, 's> {
         ),
     >,
     pub text_q: Query<'w, 's, &'static mut TextColor>,
+    pub z_order: ResMut<'w, crate::VguiWindowZOrder>,
 }
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
@@ -442,10 +443,13 @@ pub fn update_game_menu_system(
 
     let console_open = console_opt.as_ref().is_some_and(|c| c.open);
     // CS 1.6 `CGameConsole::Activate()`: opening console with `~` also activates GameUI (`Esc` screen).
-    if console_open && !menu_state.prev_console_open && !menu_state.open {
-        menu_state.open = true;
-        menu_state.left_cascade_timer = 0.0;
-        menu_state.right_cascade_timer = 0.0;
+    if console_open && !menu_state.prev_console_open {
+        ui.z_order.bring_to_front = Some(crate::VguiWindowKind::Console);
+        if !menu_state.open {
+            menu_state.open = true;
+            menu_state.left_cascade_timer = 0.0;
+            menu_state.right_cascade_timer = 0.0;
+        }
     }
     menu_state.prev_console_open = console_open;
 
@@ -659,15 +663,19 @@ pub fn update_game_menu_system(
                         }
                         "OpenCreateMultiplayerGameDialog" => {
                             dialogs.create_game_open = true;
+                            ui.z_order.bring_to_front = Some(crate::VguiWindowKind::CreateGame);
                         }
                         "OpenOptionsDialog" => {
                             dialogs.options_open = true;
+                            ui.z_order.bring_to_front = Some(crate::VguiWindowKind::Options);
                         }
                         "OpenPlayerListDialog" => {
                             dialogs.player_list_open = true;
+                            ui.z_order.bring_to_front = Some(crate::VguiWindowKind::PlayerList);
                         }
                         "OpenServerBrowser" => {
                             dialogs.server_browser_open = true;
+                            ui.z_order.bring_to_front = Some(crate::VguiWindowKind::ServerBrowser);
                         }
                         "Quit" => {
                             exit_events.send(AppExit::Success);

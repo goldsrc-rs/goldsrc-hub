@@ -19,7 +19,7 @@ pub mod view_model;
 
 pub use view_model::{
     HudAudioEvent, HudBuyCategory, HudBuyMenuBridge, HudBuyRequestEvent, HudConnectionState,
-    HudConsoleCloseBtnTag, HudConsoleCloseIconTag, HudConsoleDownIconTag,
+    HudConsoleCloseBtnTag, HudConsoleCloseIconTag, HudConsoleDownIconTag, HudConsoleInputBoxTag,
     HudConsoleResizeHandleTag, HudConsoleResizerIconTag, HudConsoleSteamIconTag,
     HudConsoleSubmitBtnTag, HudConsoleTitleBarTag, HudConsoleUpIconTag, HudConsoleWindowTag,
     HudCvarCommandQueue, HudDroppedWeapon, HudHostage, HudPlantedC4, HudRoundResetEvent,

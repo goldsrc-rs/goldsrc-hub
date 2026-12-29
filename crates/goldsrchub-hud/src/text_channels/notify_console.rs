@@ -10,9 +10,9 @@ use super::{
 };
 use crate::view_model::{
     HudBuyRequestEvent, HudConsoleCloseBtnTag, HudConsoleCloseIconTag, HudConsoleDownIconTag,
-    HudConsoleResizeHandleTag, HudConsoleResizerIconTag, HudConsoleSteamIconTag,
-    HudConsoleSubmitBtnTag, HudConsoleTitleBarTag, HudConsoleUpIconTag, HudConsoleWindowTag,
-    HudCvarCommandQueue, HudRoundResetEvent, HudViewModel,
+    HudConsoleInputBoxTag, HudConsoleResizeHandleTag, HudConsoleResizerIconTag,
+    HudConsoleSteamIconTag, HudConsoleSubmitBtnTag, HudConsoleTitleBarTag, HudConsoleUpIconTag,
+    HudConsoleWindowTag, HudCvarCommandQueue, HudRoundResetEvent, HudViewModel,
 };
 
 pub(super) const MAX_CONSOLE_LINES: usize = 64;
@@ -274,7 +274,7 @@ pub(super) fn spawn_console_drawer(commands: &mut Commands, font: Handle<Font>) 
                     TextFont {
                         font: font.clone(),
                         font_size: 13.0,
-                        font_smoothing: bevy::text::FontSmoothing::None,
+                        font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                     },
                     TextColor(title_col),
                 ));
@@ -342,7 +342,7 @@ pub(super) fn spawn_console_drawer(commands: &mut Commands, font: Handle<Font>) 
                     TextFont {
                         font: font.clone(),
                         font_size: 12.0,
-                        font_smoothing: bevy::text::FontSmoothing::None,
+                        font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                     },
                     TextColor(text_col),
                 ));
@@ -463,6 +463,8 @@ pub(super) fn spawn_console_drawer(commands: &mut Commands, font: Handle<Font>) 
         })
         .with_children(|row| {
             row.spawn((
+                HudConsoleInputBoxTag,
+                Button,
                 BackgroundColor(window_bg),
                 BorderColor(border_dark),
                 Node {
@@ -490,7 +492,7 @@ pub(super) fn spawn_console_drawer(commands: &mut Commands, font: Handle<Font>) 
                         TextFont {
                             font: font.clone(),
                             font_size: 12.0,
-                            font_smoothing: bevy::text::FontSmoothing::None,
+                            font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                         },
                         TextColor(text_col),
                     ));
@@ -518,7 +520,7 @@ pub(super) fn spawn_console_drawer(commands: &mut Commands, font: Handle<Font>) 
                     TextFont {
                         font: font.clone(),
                         font_size: 12.0,
-                        font_smoothing: bevy::text::FontSmoothing::None,
+                        font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                     },
                     TextColor(Color::WHITE),
                 ));
@@ -534,7 +536,7 @@ pub(super) fn spawn_console_drawer(commands: &mut Commands, font: Handle<Font>) 
             TextFont {
                 font,
                 font_size: 11.0,
-                font_smoothing: bevy::text::FontSmoothing::None,
+                font_smoothing: bevy::text::FontSmoothing::AntiAliased,
             },
             TextColor(gold_col),
             Node {
