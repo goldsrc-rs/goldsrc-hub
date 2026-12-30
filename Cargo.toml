@@ -138,4 +138,11 @@ codegen-units = 1
 panic = "unwind"
 strip = "debuginfo"
 
+[profile.release-fast]
+inherits = "release"
+opt-level = 2
+lto = false
+codegen-units = 16
+incremental = true
+
 
