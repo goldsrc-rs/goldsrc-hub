@@ -242,6 +242,7 @@ pub(super) fn spawn_create_game_dialog(
             flex_direction: FlexDirection::Row,
             justify_content: JustifyContent::FlexEnd,
             column_gap: Val::Px(6.0),
+            margin: UiRect::new(Val::Px(0.0), Val::Px(0.0), Val::Px(6.0), Val::Px(2.0)),
             ..default()
         })
         .with_children(|row| {

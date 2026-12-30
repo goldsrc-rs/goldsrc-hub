@@ -41,8 +41,8 @@ use widgets::{
     VguiComboDropdownItem, VguiComboDropdownItemLabel, VguiComboDropdownOverlay,
     VguiComboScrollBar, VguiComboScrollDown, VguiComboScrollThumb, VguiComboScrollTrack,
     VguiComboScrollUp, VguiRadioButton, VguiRadioDot, VguiSelectableRow, VguiSliderReadout,
-    VguiSliderThumb, VguiSliderTrack, VguiTabButton, VguiTabLabel, VguiTabPane, VguiTextCaret,
-    VguiTextEntry, VguiTextEntryLabel, VguiTextSelectionHighlight,
+    VguiSliderThumb, VguiSliderTrack, VguiTabBottomBorder, VguiTabButton, VguiTabLabel,
+    VguiTabPane, VguiTextCaret, VguiTextEntry, VguiTextEntryLabel, VguiTextSelectionHighlight,
 };
 
 #[allow(clippy::struct_excessive_bools)]
@@ -1535,13 +1535,8 @@ pub fn sync_vgui_dialog_widgets_system(
     }
     let c = TrackerColors::from_schemes(&schemes);
 
-    for (tab, mut bg) in &mut q.tab_btn_q {
-        let active = match tab.group {
-            TabGroup::Options => model.options_tab.to_index() == tab.index,
-            TabGroup::CreateGame => model.create_game_tab == tab.index,
-            TabGroup::ServerBrowser => model.browser_tab.to_index() == tab.index,
-        };
-        bg.0 = if active { c.ctrl_bg } else { c.win_bg };
+    for (_, mut bg) in &mut q.tab_btn_q {
+        bg.0 = c.ctrl_bg;
     }
 
     for (tab_lbl, mut color) in &mut q.tab_label_q {
@@ -1819,6 +1814,7 @@ pub fn sync_vgui_dialog_widgets_system(
 }
 
 /// Syncs ComboBox scrollbar thumb geometry and TextEntry caret/selection visuals.
+#[allow(clippy::too_many_arguments)]
 pub fn sync_vgui_combo_scroll_and_text_fx_system(
     time: Res<Time>,
     dialogs: Res<VguiDialogState>,
@@ -1847,6 +1843,7 @@ pub fn sync_vgui_combo_scroll_and_text_fx_system(
             Without<VguiComboScrollBar>,
             Without<VguiComboScrollThumb>,
             Without<VguiTextSelectionHighlight>,
+            Without<VguiTabBottomBorder>,
         ),
     >,
     mut sel_q: Query<
@@ -1855,9 +1852,29 @@ pub fn sync_vgui_combo_scroll_and_text_fx_system(
             Without<VguiComboScrollBar>,
             Without<VguiComboScrollThumb>,
             Without<VguiTextCaret>,
+            Without<VguiTabBottomBorder>,
         ),
     >,
+    mut tab_bottom_q: Query<
+        (&VguiTabBottomBorder, &mut Visibility),
+        (Without<VguiTextCaret>, Without<VguiTextSelectionHighlight>),
+    >,
 ) {
+    for (tb, mut vis) in &mut tab_bottom_q {
+        let active = match tb.group {
+            TabGroup::Options => model.options_tab.to_index() == tb.index,
+            TabGroup::CreateGame => model.create_game_tab == tb.index,
+            TabGroup::ServerBrowser => model.browser_tab.to_index() == tb.index,
+        };
+        let next = if active {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        };
+        if *vis != next {
+            *vis = next;
+        }
+    }
     if let Some(open_key) = model.open_combo {
         let items = combo_items_for(open_key, &model);
         let needs_scroll = items.len() > MAX_COMBO_VISIBLE_ROWS;

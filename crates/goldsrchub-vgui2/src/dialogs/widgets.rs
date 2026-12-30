@@ -50,6 +50,12 @@ pub struct VguiTabLabel {
     pub index: usize,
 }
 
+#[derive(Component, Debug, Clone, Copy)]
+pub struct VguiTabBottomBorder {
+    pub group: TabGroup,
+    pub index: usize,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TabGroup {
     Options,
@@ -212,7 +218,7 @@ pub(super) fn spawn_tab_strip(
         .spawn((
             Node {
                 flex_direction: FlexDirection::Row,
-                column_gap: Val::Px(2.0),
+                column_gap: Val::Px(1.0),
                 margin: UiRect::bottom(Val::Px(-1.0)),
                 ..default()
             },
@@ -233,10 +239,10 @@ pub(super) fn spawn_tab_strip(
                         align_items: AlignItems::Center,
                         ..default()
                     },
-                    BackgroundColor(c.win_bg),
+                    BackgroundColor(c.ctrl_bg),
                 ))
                 .with_children(|tab| {
-                    // Top, left, right bevels (bottom open to join PropertySheet)
+                    // Top, left, right bevels; bottom bright edge shown only on unselected tabs
                     tab.spawn((
                         BackgroundColor(c.bright),
                         Node {
@@ -244,6 +250,19 @@ pub(super) fn spawn_tab_strip(
                             left: Val::Px(0.0),
                             right: Val::Px(0.0),
                             top: Val::Px(0.0),
+                            height: Val::Px(1.0),
+                            ..default()
+                        },
+                        FocusPolicy::Pass,
+                    ));
+                    tab.spawn((
+                        VguiTabBottomBorder { group, index: idx },
+                        BackgroundColor(c.bright),
+                        Node {
+                            position_type: PositionType::Absolute,
+                            left: Val::Px(0.0),
+                            right: Val::Px(0.0),
+                            bottom: Val::Px(0.0),
                             height: Val::Px(1.0),
                             ..default()
                         },

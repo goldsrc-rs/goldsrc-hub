@@ -286,6 +286,7 @@ pub(super) fn spawn_server_browser_dialog(
             align_items: AlignItems::Center,
             flex_wrap: FlexWrap::Wrap,
             row_gap: Val::Px(4.0),
+            margin: UiRect::vertical(Val::Px(6.0)),
             ..default()
         })
         .with_children(|bar| {
