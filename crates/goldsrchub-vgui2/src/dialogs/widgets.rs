@@ -218,6 +218,7 @@ pub(super) fn spawn_tab_strip(
         .spawn((
             Node {
                 flex_direction: FlexDirection::Row,
+                align_items: AlignItems::FlexEnd,
                 column_gap: Val::Px(1.0),
                 margin: UiRect::bottom(Val::Px(-1.0)),
                 ..default()
@@ -235,6 +236,7 @@ pub(super) fn spawn_tab_strip(
                     Button,
                     Node {
                         padding: UiRect::axes(Val::Px(10.0), Val::Px(4.0)),
+                        margin: UiRect::top(Val::Px(2.0)),
                         justify_content: JustifyContent::Center,
                         align_items: AlignItems::Center,
                         ..default()

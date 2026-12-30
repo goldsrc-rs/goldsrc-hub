@@ -1342,8 +1342,18 @@ pub struct WidgetSyncQueries<'w, 's> {
     tab_btn_q: Query<
         'w,
         's,
-        (&'static VguiTabButton, &'static mut BackgroundColor),
-        Without<VguiSelectableRow>,
+        (
+            &'static VguiTabButton,
+            &'static mut BackgroundColor,
+            &'static mut Node,
+        ),
+        (
+            Without<VguiSelectableRow>,
+            Without<VguiTabPane>,
+            Without<VguiSliderThumb>,
+            Without<VguiComboDropdownOverlay>,
+            Without<VguiComboDropdownItem>,
+        ),
     >,
     tab_label_q:
         Query<'w, 's, (&'static VguiTabLabel, &'static mut TextColor), Without<VguiCheckLabel>>,
@@ -1473,6 +1483,7 @@ pub struct WidgetSyncQueries<'w, 's> {
         (&'static mut Node, &'static mut Visibility),
         (
             With<VguiComboDropdownOverlay>,
+            Without<VguiTabButton>,
             Without<VguiTabPane>,
             Without<VguiSliderThumb>,
             Without<VguiComboDropdownItem>,
@@ -1495,6 +1506,7 @@ pub struct WidgetSyncQueries<'w, 's> {
         (&'static VguiComboDropdownItem, &'static mut Node),
         (
             Without<VguiComboDropdownOverlay>,
+            Without<VguiTabButton>,
             Without<VguiTabPane>,
             Without<VguiSliderThumb>,
         ),
@@ -1535,8 +1547,16 @@ pub fn sync_vgui_dialog_widgets_system(
     }
     let c = TrackerColors::from_schemes(&schemes);
 
-    for (_, mut bg) in &mut q.tab_btn_q {
+    for (tab, mut bg, mut node) in &mut q.tab_btn_q {
+        let active = match tab.group {
+            TabGroup::Options => model.options_tab.to_index() == tab.index,
+            TabGroup::CreateGame => model.create_game_tab == tab.index,
+            TabGroup::ServerBrowser => model.browser_tab.to_index() == tab.index,
+        };
         bg.0 = c.ctrl_bg;
+        node.margin.top = if active { Val::Px(0.0) } else { Val::Px(2.0) };
+        node.padding.top = if active { Val::Px(5.0) } else { Val::Px(4.0) };
+        node.padding.bottom = if active { Val::Px(5.0) } else { Val::Px(4.0) };
     }
 
     for (tab_lbl, mut color) in &mut q.tab_label_q {
