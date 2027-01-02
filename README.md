@@ -1,64 +1,29 @@
 # GoldSrc.rs — Hub
 
-[![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](Cargo.toml)
-[![Rust Edition](https://img.shields.io/badge/Rust-2024-orange.svg)](Cargo.toml)
+Unified game launcher, mod/manifest manager, and content-addressed (CAS) asset cache for the **GoldSrc.rs** ecosystem.
 
-> **Clean-Room Counter-Strike 1.6 Game Client, Authoritative Server & Hub built on [GoldSrc.rs — Engine](https://github.com/goldsrc-rs/goldsrc-engine) and Bevy ECS**
+> Looking for the Counter-Strike 1.6 game client & authoritative server? They now live in [**`goldsrc-rs/goldsrc-cstrike`**](https://github.com/goldsrc-rs/goldsrc-cstrike).
 
-GoldSrc.rs — Hub delivers a 1:1 Counter-Strike 1.6 gameplay, HUD, and VGUI2 desktop experience powered by the modular **GoldSrc.rs — Engine** crates (`goldsrc-formats`, `goldsrc-vfs`, `goldsrc-engine-physics`, `goldsrc-engine-audio`, `goldsrc-engine-net`, `goldsrc-engine`).
+## Workspace Crates
 
----
+| Crate | Responsibility |
+| :--- | :--- |
+| `crates/goldhub-manifest` | Declarative game/mod manifest schemas (TOML/KDL) and validation. |
+| `crates/goldsrc-hub` | Unified launcher binary, manifest verification, and BLAKE3 CAS asset hashing. |
 
-## Core Capabilities
+## Architecture Role
 
-- **Authoritative CS 1.6 Server (`goldsrc-server-cstrike`)**: Single source of truth for round lifecycle (`machine-core` FSM), C4 plant/defuse/detonation timers, ReGameDLL-accurate team auto-assign & Spectator mode, economy validation, and world brush entities over lock-free `wire-ring` IPC.
-- **Canonical Game Rules & 30-Weapon Balance (`goldsrc-game-cstrike`)**: `no_std`-compatible weapon definitions, recoil kickback, spread, hitboxes, economy, and localization.
-- **Zero-Allocation Hot Paths**: Persistent `CachedWorldCollision` resource rebuilt strictly on map load with preallocated entity scratch buffers.
-- **Authentic CS 1.6 HUD & VGUI2 (`goldsrchub-hud`, `goldsrchub-vgui2`)**: Additive sprite HUD, radar, circular widescreen sniper scope, draggable/6px-resizable VGUI2 windows, Developer Console, Scoreboard, Team/Class Select, Options, Create Game, Server Browser, and Disconnected Main Menu (`BackgroundLayout.txt`).
-- **Declarative Manifests (`goldhub-manifest`)**: TOML game packages and KDL input bindings (`manifests/cstrike/bindings.kdl`).
+- **Engine**: [`goldsrc-engine`](https://github.com/goldsrc-rs/goldsrc-engine) — clean-room Rust engine (`pm_shared`, BSP30/MDL/WAD, VFS, netcode).
+- **Hub (this repo)**: [`goldsrc-hub`](https://github.com/goldsrc-rs/goldsrc-hub) — unified launcher, game/mod profiles, manifest registry, and content-addressed asset deduplication across servers.
+- **Games**: [`goldsrc-cstrike`](https://github.com/goldsrc-rs/goldsrc-cstrike) (and future mods) — per-game client + server binaries built on `goldsrc-engine`.
 
----
-
-## Workspace Layout
-
-| Crate | Layer | Description |
-| --- | --- | --- |
-| [`goldsrchub-app`](crates/goldsrchub-app) | Runtime | Bevy 0.15 interactive 3D viewport, player/weapon simulation, audio, and thin UI/HUD adapters. |
-| [`goldsrchub-hud`](crates/goldsrchub-hud) | Presentation | CS 1.6 additive HUD sprites, radar, weapon/ammo/health/money indicators, and sniper scope mask. |
-| [`goldsrchub-vgui2`](crates/goldsrchub-vgui2) | UI | VGUI2 window manager, Console, Scoreboard, Team/Class menus, Options, Create Game, and Server Browser. |
-| [`goldsrc-server-cstrike`](crates/goldsrc-server-cstrike) | Server | Authoritative CS 1.6 server FSM (`machine-core`), C4 state, entities, and `wire-ring` transport. |
-| [`goldsrc-game-cstrike`](crates/goldsrc-game-cstrike) | Game | Pure `no_std`-capable 30-weapon table, recoil/spread math, economy, hitboxes, and `GameRules`. |
-| [`goldhub-manifest`](crates/goldhub-manifest) | Manifest | Declarative `game.toml` and `bindings.kdl` parser & validator. |
-
-For deep technical architecture, state machines, memory layouts, and concurrency contracts, see [ARCHITECTURE.md](ARCHITECTURE.md).
-
----
-
-## Quick Start
-
-### Prerequisites
-
-- Rust 1.88+ (Edition 2024)
-- Local sibling workspace `../GoldSrc.rs` (and ecosystem crates configured in `Cargo.toml`)
-- Optional environment variables for locating CS 1.6 assets:
-  - `GOLDSRC_GAME_DIR`: path to Half-Life / Counter-Strike root directory
-  - `GOLDSRC_BSP_PATH`: direct path to a `.bsp` map to load at startup
-
-### Build, Lint & Test
+## Quick Verification
 
 ```bash
-# Run workspace tests
-cargo test --workspace -j 2
-
-# Run strict clippy lints
-cargo clippy --workspace --all-targets -j 2 -- -D warnings
-
-# Launch the desktop client (boots to Disconnected Main Menu unless a map path is passed)
-cargo run -p goldsrchub-app -j 2
+cargo test --workspace
+cargo run -p goldsrc-hub -- --help
 ```
-
----
 
 ## License
 
-Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE).
+Dual-licensed under **MIT** OR **Apache-2.0**.

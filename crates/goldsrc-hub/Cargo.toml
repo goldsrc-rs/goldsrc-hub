@@ -1,0 +1,16 @@
+[package]
+name = "goldsrc-hub"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Unified game launcher, mod/manifest manager, and CAS asset cache for GoldSrc.rs"
+
+[dependencies]
+goldhub-manifest = { workspace = true }
+blake3 = { workspace = true }
+
+[lints]
+workspace = true
