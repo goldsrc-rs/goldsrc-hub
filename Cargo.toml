@@ -146,6 +146,6 @@ codegen-units = 16
 incremental = true
 
 [patch."https://github.com/flat-formats-rs/flat-formats-demo.git"]
-flatdemo-core = { git = "https://github.com/flat-formats-rs/flat-formats-demo.git", rev = "6543f063" }
+flatdemo-core = { git = "https://github.com/flat-formats-rs/flat-formats-demo", rev = "6543f063" }
 
 
