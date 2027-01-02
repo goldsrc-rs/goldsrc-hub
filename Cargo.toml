@@ -85,12 +85,12 @@ odd-int = { git = "https://github.com/ulquiorracode/odd-int-rs.git", branch = "d
 narrow-ptr = { git = "https://github.com/ulquiorracode/narrow-ptr-rs.git", branch = "dev" }
 silicon-kit = { git = "https://github.com/ulquiorracode/silicon-kit-rs.git", branch = "dev" }
 
-# FlatFormats zero-allocation ecosystem
-flatasset-core = { git = "https://github.com/flat-formats-rs/flat-formats-asset.git", branch = "dev" }
-flatasset-texture = { git = "https://github.com/flat-formats-rs/flat-formats-asset.git", branch = "dev" }
-flatasset-mesh = { git = "https://github.com/flat-formats-rs/flat-formats-asset.git", branch = "dev" }
-flatasset-world = { git = "https://github.com/flat-formats-rs/flat-formats-asset.git", branch = "dev" }
-flatasset-audio = { git = "https://github.com/flat-formats-rs/flat-formats-asset.git", branch = "dev" }
+# FlatFormats zero-allocation ecosystem (pinned to compatible rev while upstream dev transitions)
+flatasset-core = { git = "https://github.com/flat-formats-rs/flat-formats-asset.git", rev = "71ab2dfd" }
+flatasset-texture = { git = "https://github.com/flat-formats-rs/flat-formats-asset.git", rev = "71ab2dfd" }
+flatasset-mesh = { git = "https://github.com/flat-formats-rs/flat-formats-asset.git", rev = "71ab2dfd" }
+flatasset-world = { git = "https://github.com/flat-formats-rs/flat-formats-asset.git", rev = "71ab2dfd" }
+flatasset-audio = { git = "https://github.com/flat-formats-rs/flat-formats-asset.git", rev = "71ab2dfd" }
 
 [workspace.lints.rust]
 unsafe_code = "warn"
