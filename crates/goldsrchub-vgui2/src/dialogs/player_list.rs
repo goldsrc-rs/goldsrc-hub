@@ -98,7 +98,7 @@ pub(super) fn spawn_player_list_dialog(
                                         TextFont {
                                             font: font.clone(),
                                             font_size: 11.0,
-                                            font_smoothing: bevy::text::FontSmoothing::None,
+                                            font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                                         },
                                         TextColor(c.text),
                                     ));
@@ -140,7 +140,8 @@ pub(super) fn spawn_player_list_dialog(
                                             TextFont {
                                                 font: font.clone(),
                                                 font_size: 11.0,
-                                                font_smoothing: bevy::text::FontSmoothing::None,
+                                                font_smoothing:
+                                                    bevy::text::FontSmoothing::AntiAliased,
                                             },
                                             TextColor(c.text),
                                         ));

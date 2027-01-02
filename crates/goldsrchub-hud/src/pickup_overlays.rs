@@ -157,7 +157,7 @@ pub fn spawn_pickup_and_overlays_hud(
                         TextFont {
                             font: engine_font.clone(),
                             font_size: 11.5,
-                            font_smoothing: bevy::text::FontSmoothing::None,
+                            font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                         },
                         TextLayout::new_with_justify(JustifyText::Center),
                         TextColor(Color::BLACK),
@@ -172,7 +172,7 @@ pub fn spawn_pickup_and_overlays_hud(
                 TextFont {
                     font: engine_font.clone(),
                     font_size: 11.5,
-                    font_smoothing: bevy::text::FontSmoothing::None,
+                    font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                 },
                 TextLayout::new_with_justify(JustifyText::Center),
                 TextColor(Color::srgb(1.0, 0.706, 0.118)),
@@ -273,7 +273,7 @@ pub fn spawn_pickup_and_overlays_hud(
                     TextFont {
                         font: engine_font.clone(),
                         font_size: 11.5,
-                        font_smoothing: bevy::text::FontSmoothing::None,
+                        font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                     },
                     TextColor(CS_HUD_AMBER),
                     Visibility::Hidden,

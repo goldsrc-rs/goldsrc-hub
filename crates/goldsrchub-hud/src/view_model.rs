@@ -268,6 +268,9 @@ pub struct HudConsoleCloseBtnTag {
 }
 #[derive(Component)]
 pub struct HudConsoleSubmitBtnTag;
+
+#[derive(Component)]
+pub struct HudConsoleInputBoxTag;
 #[derive(Component, Debug, Clone, Copy)]
 pub struct HudConsoleResizeHandleTag {
     pub window: Entity,

@@ -603,11 +603,11 @@ pub fn update_hud_weapon_menu_system(
     for (bucket_icon, mat_node) in &icon_query {
         let has_any = !bucket_for_slot(bucket_icon.0).is_empty();
         let color = if sel_slot == bucket_icon.0 {
-            Color::srgba(1.0, 0.78, 0.0, 0.95)
+            Color::srgba(1.0, 0.78, 0.0, 1.0)
         } else if has_any {
-            CS_HUD_AMBER
+            Color::srgba(1.0, 160.0 / 255.0, 0.0, 0.85)
         } else {
-            Color::srgba(1.0, 0.65, 0.0, 0.25)
+            Color::srgba(1.0, 160.0 / 255.0, 0.0, 0.40)
         };
         set_additive_mat(mats, &mat_node.0, None, Some(color), None);
     }
@@ -669,9 +669,9 @@ pub fn update_hud_weapon_menu_system(
             let color = if !has_ammo {
                 CS_HUD_RED
             } else if is_selected {
-                Color::srgba(1.0, 0.78, 0.05, 0.96)
+                Color::srgba(1.0, 0.82, 0.08, 1.0)
             } else {
-                CS_HUD_AMBER
+                Color::srgba(1.0, 160.0 / 255.0, 0.0, 0.85)
             };
             set_additive_mat(mats, &mat_node.0, Some(tex), Some(color), None);
         }

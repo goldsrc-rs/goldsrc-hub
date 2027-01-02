@@ -37,11 +37,15 @@ pub use vdf::VguiLocalization;
 #[derive(Resource, Debug, Clone)]
 pub struct VguiWindowZOrder {
     pub next_z: i32,
+    pub bring_to_front: Option<VguiWindowKind>,
 }
 
 impl Default for VguiWindowZOrder {
     fn default() -> Self {
-        Self { next_z: 120 }
+        Self {
+            next_z: 120,
+            bring_to_front: None,
+        }
     }
 }
 
@@ -54,6 +58,7 @@ pub struct VguiIcons {
     pub resizer_icon: Option<Handle<Image>>,
     pub up_icon: Option<Handle<Image>>,
     pub down_icon: Option<Handle<Image>>,
+    pub check_icon: Option<Handle<Image>>,
 }
 
 /// Identifies a floating VGUI2 window for dragging, closing, and resizing.
@@ -112,6 +117,10 @@ pub struct VguiUpIconSlot;
 
 #[derive(Component)]
 pub struct VguiDownIconSlot;
+
+/// Marker for editable/selectable text regions where the OS cursor should become an I-beam.
+#[derive(Component)]
+pub struct VguiTextCursorZone;
 
 /// Spawns 1px VGUI2 3D bevel borders (`RaisedBorder` / `InsetBorder`) inside a container.
 pub fn spawn_vgui_bevel_borders(parent: &mut ChildBuilder, top_left: Color, bottom_right: Color) {
@@ -202,6 +211,7 @@ impl Plugin for Vgui2Plugin {
             .add_event::<VguiRoundResetEvent>()
             .add_event::<VguiAudioEvent>()
             .add_event::<VguiBuyActionEvent>()
+            .add_event::<bevy::input::mouse::MouseWheel>()
             .add_systems(
                 Startup,
                 (
@@ -230,6 +240,8 @@ impl Plugin for Vgui2Plugin {
                     dialogs::update_vgui_dialogs_system,
                     dialogs::sync_vgui_dialog_widgets_system
                         .after(dialogs::update_vgui_dialogs_system),
+                    dialogs::sync_vgui_combo_scroll_and_text_fx_system
+                        .after(dialogs::sync_vgui_dialog_widgets_system),
                     ingame_menus::update_ingame_menus_system,
                     ingame_menus::update_ingame_info_panel_system
                         .after(ingame_menus::update_ingame_menus_system),
@@ -441,6 +453,7 @@ fn load_or_fallback_vgui_icons(sp: &VguiSearchPaths, images: &mut Assets<Image>)
             .or_else(|| Some(images.add(make_procedural_arrow_icon(true)))),
         down_icon: vdf::load_vgui_tga("resource/icon_down.tga", sp, images)
             .or_else(|| Some(images.add(make_procedural_arrow_icon(false)))),
+        check_icon: Some(images.add(make_procedural_check_icon())),
     }
 }
 
@@ -528,6 +541,36 @@ pub fn make_procedural_arrow_icon(up: bool) -> Image {
     make_rgba_icon_image(12, 12, buf)
 }
 
+/// Generates a crisp 10x10 VGUI2 checkmark icon matching CS 1.6 CheckButton.
+#[must_use]
+pub fn make_procedural_check_icon() -> Image {
+    let w = 10usize;
+    let mut buf = vec![0u8; w * w * 4];
+    let fg = [255, 255, 255, 255]; // Crisp white checkmark
+    let pts = [
+        (1, 5),
+        (2, 6),
+        (3, 7),
+        (4, 6),
+        (5, 5),
+        (6, 4),
+        (7, 3),
+        (8, 2),
+        (1, 6),
+        (2, 7),
+        (3, 8),
+        (4, 7),
+        (5, 6),
+        (6, 5),
+        (7, 4),
+        (8, 3),
+    ];
+    for (x, y) in pts {
+        set_px(&mut buf, w, x, y, fg);
+    }
+    make_rgba_icon_image(10, 10, buf)
+}
+
 /// Generates a crisp 16x16 VGUI2 titlebar emblem fallback.
 #[must_use]
 pub fn make_procedural_steam_icon() -> Image {
@@ -579,11 +622,18 @@ pub fn find_topmost_window_at_cursor<'a>(
 
 fn bring_newly_shown_windows_to_front_system(
     mut z_order: ResMut<VguiWindowZOrder>,
-    mut win_q: Query<(&Visibility, &mut VguiDraggableWindow, &mut GlobalZIndex)>,
+    mut win_q: Query<(
+        &Visibility,
+        &mut VguiDraggableWindow,
+        &mut GlobalZIndex,
+        Option<&VguiWindowKind>,
+    )>,
 ) {
-    for (vis, mut drag, mut gz) in &mut win_q {
+    let requested = z_order.bring_to_front.take();
+    for (vis, mut drag, mut gz, kind_opt) in &mut win_q {
         let is_visible = *vis != Visibility::Hidden;
-        if is_visible && !drag.prev_visible {
+        let explicitly_requested = requested.is_some() && requested == kind_opt.copied();
+        if (is_visible && !drag.prev_visible) || explicitly_requested {
             z_order.next_z += 1;
             gz.0 = z_order.next_z;
         }
@@ -675,6 +725,7 @@ fn vgui_window_drag_and_resize_system(
     windows: Query<(Entity, &Window), With<PrimaryWindow>>,
     title_q: Query<(&Interaction, &VguiTitleBar)>,
     resize_q: Query<(&Interaction, &VguiResizeHandle)>,
+    text_cursor_q: Query<&Interaction, With<VguiTextCursorZone>>,
     mut win_q: Query<(Entity, &mut Node, &mut VguiDraggableWindow, &Visibility)>,
 ) {
     const EDGE_GRIP: f32 = 6.0;
@@ -727,11 +778,16 @@ fn vgui_window_drag_and_resize_system(
         }
     }
 
+    let hovering_text = text_cursor_q
+        .iter()
+        .any(|i| matches!(i, Interaction::Hovered | Interaction::Pressed));
+
     let cursor_icon = match hover_edges {
         1 | 2 => bevy::window::SystemCursorIcon::EwResize,
         4 | 8 => bevy::window::SystemCursorIcon::NsResize,
         5 | 10 => bevy::window::SystemCursorIcon::NwseResize,
         6 | 9 => bevy::window::SystemCursorIcon::NeswResize,
+        _ if hovering_text => bevy::window::SystemCursorIcon::Text,
         _ => bevy::window::SystemCursorIcon::Default,
     };
     commands
@@ -1200,6 +1256,10 @@ mod tests {
             icons.down_icon.is_some(),
             "down_icon must have procedural fallback"
         );
+        assert!(
+            icons.check_icon.is_some(),
+            "check_icon must have procedural fallback"
+        );
 
         let images = app.world().resource::<Assets<Image>>();
         let close_img = images.get(icons.close_icon.as_ref().unwrap()).unwrap();
@@ -1257,5 +1317,106 @@ mod tests {
         assert_eq!(count_after, 1);
 
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_esc_menu_auto_closes_on_connect_transition() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        app.init_resource::<ButtonInput<KeyCode>>();
+        app.init_resource::<ButtonInput<MouseButton>>();
+        app.init_resource::<Assets<Image>>();
+        app.add_plugins(Vgui2Plugin);
+
+        *app.world_mut().resource_mut::<ConnectionState>() = ConnectionState::Disconnected;
+        app.world_mut().resource_mut::<VguiGameMenuState>().open = true;
+        app.world_mut()
+            .resource_mut::<VguiDialogState>()
+            .create_game_open = true;
+        app.update();
+
+        assert!(app.world().resource::<VguiGameMenuState>().open);
+        assert!(app.world().resource::<VguiDialogState>().any_open());
+
+        // Transition Disconnected -> Connected: Esc menu and dialogs must auto-close
+        *app.world_mut().resource_mut::<ConnectionState>() = ConnectionState::Connected;
+        app.update();
+
+        assert!(
+            !app.world().resource::<VguiGameMenuState>().open,
+            "Esc menu must auto-close when transitioning to Connected"
+        );
+        assert!(
+            !app.world().resource::<VguiDialogState>().any_open(),
+            "All dialogs must close when transitioning to Connected"
+        );
+    }
+
+    #[test]
+    fn test_combo_dropdown_selects_arbitrary_item() {
+        let mut model = dialogs::VguiDialogsModel {
+            available_maps: vec![
+                "de_dust2".to_string(),
+                "de_inferno".to_string(),
+                "de_nuke".to_string(),
+                "de_train".to_string(),
+                "de_aztec".to_string(),
+            ],
+            selected_map_idx: 0,
+            open_combo: Some(dialogs::widgets::TextFieldKey::ComboMapName),
+            ..Default::default()
+        };
+
+        let mut cvars = LiveCvarView::default();
+        dialogs::apply_combo_selection(
+            dialogs::widgets::TextFieldKey::ComboMapName,
+            3,
+            &mut model,
+            &mut cvars,
+        );
+        assert_eq!(model.selected_map_idx, 3);
+    }
+
+    #[test]
+    fn test_bring_to_front_raises_already_open_window() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        app.init_resource::<ButtonInput<KeyCode>>();
+        app.init_resource::<ButtonInput<MouseButton>>();
+        app.init_resource::<Assets<Image>>();
+        app.add_plugins(Vgui2Plugin);
+        app.update();
+
+        // Open Options first, then CreateGame on top of it
+        app.world_mut()
+            .resource_mut::<VguiDialogState>()
+            .options_open = true;
+        app.update();
+        app.world_mut()
+            .resource_mut::<VguiDialogState>()
+            .create_game_open = true;
+        app.update();
+
+        // Now request bringing already-open Options back to front (simulating clicking GameMenu -> Options)
+        app.world_mut()
+            .resource_mut::<VguiWindowZOrder>()
+            .bring_to_front = Some(VguiWindowKind::Options);
+        app.update();
+
+        let mut q = app.world_mut().query::<(&VguiWindowKind, &GlobalZIndex)>();
+        let z_options = q
+            .iter(app.world())
+            .find(|(k, _)| **k == VguiWindowKind::Options)
+            .map(|(_, gz)| gz.0)
+            .unwrap();
+        let z_create = q
+            .iter(app.world())
+            .find(|(k, _)| **k == VguiWindowKind::CreateGame)
+            .map(|(_, gz)| gz.0)
+            .unwrap();
+        assert!(
+            z_options > z_create,
+            "Clicking menu button for already-open Options must raise it above CreateGame"
+        );
     }
 }

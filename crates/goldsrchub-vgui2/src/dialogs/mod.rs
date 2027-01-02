@@ -36,10 +36,13 @@ pub use server_browser::{
 use options::default_cs16_bind_rows;
 use server_browser::{default_sample_servers, filtered_servers};
 use widgets::{
-    CheckStateKey, SelectableRowKind, SliderKey, TabGroup, TextFieldKey, TrackerColors,
-    VguiCheckBox, VguiCheckMark, VguiRadioButton, VguiRadioDot, VguiSelectableRow,
-    VguiSliderReadout, VguiSliderThumb, VguiSliderTrack, VguiTabButton, VguiTabPane, VguiTextEntry,
-    VguiTextEntryLabel,
+    CheckStateKey, MAX_COMBO_VISIBLE_ROWS, SelectableRowKind, SliderKey, TabGroup, TextFieldKey,
+    TrackerColors, VguiCheckBox, VguiCheckLabel, VguiCheckMark, VguiComboBoxAnchor,
+    VguiComboDropdownItem, VguiComboDropdownItemLabel, VguiComboDropdownOverlay,
+    VguiComboScrollBar, VguiComboScrollDown, VguiComboScrollThumb, VguiComboScrollTrack,
+    VguiComboScrollUp, VguiRadioButton, VguiRadioDot, VguiSelectableRow, VguiSliderReadout,
+    VguiSliderThumb, VguiSliderTrack, VguiTabBottomBorder, VguiTabButton, VguiTabLabel,
+    VguiTabPane, VguiTextCaret, VguiTextEntry, VguiTextEntryLabel, VguiTextSelectionHighlight,
 };
 
 #[allow(clippy::struct_excessive_bools)]
@@ -73,8 +76,18 @@ pub struct VguiDialogsModel {
     // Player List
     pub selected_player_idx: usize,
     pub muted_player_ids: HashSet<u32>,
-    // TextEntry focus
+    // TextEntry focus, caret & selection
     pub focused_text_field: Option<TextFieldKey>,
+    pub text_cursor_pos: usize,
+    pub text_selection_anchor: Option<usize>,
+    pub dragging_text_field: Option<TextFieldKey>,
+    pub last_text_click_time: f64,
+    pub last_text_click_field: Option<TextFieldKey>,
+    pub last_text_edit_time: f64,
+    // Shared floating ComboBox dropdown state
+    pub open_combo: Option<TextFieldKey>,
+    pub combo_scroll: usize,
+    pub dragging_combo_scroll: bool,
 }
 
 impl Default for VguiDialogsModel {
@@ -111,6 +124,15 @@ impl Default for VguiDialogsModel {
             selected_player_idx: 0,
             muted_player_ids: HashSet::new(),
             focused_text_field: None,
+            text_cursor_pos: 0,
+            text_selection_anchor: None,
+            dragging_text_field: None,
+            last_text_click_time: -10.0,
+            last_text_click_field: None,
+            last_text_edit_time: 0.0,
+            open_combo: None,
+            combo_scroll: 0,
+            dragging_combo_scroll: false,
         }
     }
 }
@@ -147,6 +169,8 @@ pub enum DialogButtonAction {
     ToggleFilterNonEmpty,
     ConnectSelectedServer,
     CloseServerBrowser,
+    // Shared ComboBox dropdown
+    ToggleCombo(TextFieldKey),
     // Player List
     ToggleMuteSelectedPlayer,
     ClosePlayerList,
@@ -270,7 +294,7 @@ pub(super) fn spawn_vgui_dialog_shell(
                     TextFont {
                         font: font.clone(),
                         font_size: 13.0,
-                        font_smoothing: bevy::text::FontSmoothing::None,
+                        font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                     },
                     TextColor(title_col),
                 ));
@@ -391,7 +415,7 @@ pub(super) fn spawn_dialog_button(
                 TextFont {
                     font,
                     font_size: 12.0,
-                    font_smoothing: bevy::text::FontSmoothing::None,
+                    font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                 },
                 TextColor(text_col),
             ));
@@ -428,7 +452,237 @@ pub fn spawn_vgui_dialogs_system(
         sp_ref,
         font.clone(),
     );
-    player_list::spawn_player_list_dialog(&mut commands, &schemes, font);
+    player_list::spawn_player_list_dialog(&mut commands, &schemes, font.clone());
+    spawn_combo_dropdown_overlay(&mut commands, &schemes, font);
+}
+
+#[allow(clippy::too_many_lines)]
+fn spawn_combo_dropdown_overlay(
+    commands: &mut Commands,
+    schemes: &VguiSchemes,
+    font: Handle<Font>,
+) {
+    let c = TrackerColors::from_schemes(schemes);
+    commands
+        .spawn((
+            VguiComboDropdownOverlay,
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(0.0),
+                top: Val::Px(0.0),
+                width: Val::Px(180.0),
+                flex_direction: FlexDirection::Row,
+                padding: UiRect::all(Val::Px(1.0)),
+                ..default()
+            },
+            BackgroundColor(c.ctrl_bg),
+            GlobalZIndex(180),
+            Visibility::Hidden,
+        ))
+        .with_children(|pop| {
+            spawn_vgui_bevel_borders(pop, c.bright, c.dark);
+            pop.spawn(Node {
+                flex_grow: 1.0,
+                flex_direction: FlexDirection::Column,
+                overflow: Overflow::clip(),
+                ..default()
+            })
+            .with_children(|list| {
+                for row_idx in 0..MAX_COMBO_VISIBLE_ROWS {
+                    list.spawn((
+                        VguiComboDropdownItem {
+                            row_idx,
+                            was_pressed: false,
+                        },
+                        Button,
+                        Node {
+                            width: Val::Percent(100.0),
+                            height: Val::Px(20.0),
+                            padding: UiRect::horizontal(Val::Px(6.0)),
+                            align_items: AlignItems::Center,
+                            overflow: Overflow::clip(),
+                            ..default()
+                        },
+                        BackgroundColor(Color::NONE),
+                    ))
+                    .with_children(|btn| {
+                        btn.spawn((
+                            VguiComboDropdownItemLabel(row_idx),
+                            Text::new(""),
+                            TextFont {
+                                font: font.clone(),
+                                font_size: 12.0,
+                                font_smoothing: bevy::text::FontSmoothing::AntiAliased,
+                            },
+                            TextColor(c.text),
+                        ));
+                    });
+                }
+            });
+            // Right-side VGUI2 scrollbar matching original CS 1.6 ComboBox menu
+            pop.spawn((
+                VguiComboScrollBar,
+                Node {
+                    width: Val::Px(16.0),
+                    flex_direction: FlexDirection::Column,
+                    justify_content: JustifyContent::SpaceBetween,
+                    align_items: AlignItems::Stretch,
+                    ..default()
+                },
+                BackgroundColor(c.win_bg),
+            ))
+            .with_children(|sb| {
+                spawn_vgui_bevel_borders(sb, c.dark, c.bright);
+                sb.spawn((
+                    VguiComboScrollUp { was_pressed: false },
+                    Button,
+                    Node {
+                        width: Val::Px(16.0),
+                        height: Val::Px(16.0),
+                        justify_content: JustifyContent::Center,
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                    BackgroundColor(c.ctrl_bg),
+                ))
+                .with_children(|up| {
+                    spawn_vgui_bevel_borders(up, c.bright, c.dark);
+                    up.spawn((
+                        crate::VguiUpIconSlot,
+                        ImageNode::default(),
+                        Node {
+                            width: Val::Px(10.0),
+                            height: Val::Px(10.0),
+                            ..default()
+                        },
+                        Visibility::Hidden,
+                    ));
+                });
+                sb.spawn((
+                    VguiComboScrollTrack,
+                    Button,
+                    Node {
+                        flex_grow: 1.0,
+                        position_type: PositionType::Relative,
+                        ..default()
+                    },
+                    BackgroundColor(Color::NONE),
+                ))
+                .with_children(|track| {
+                    track
+                        .spawn((
+                            VguiComboScrollThumb,
+                            Node {
+                                position_type: PositionType::Absolute,
+                                left: Val::Px(1.0),
+                                right: Val::Px(1.0),
+                                top: Val::Percent(0.0),
+                                height: Val::Percent(35.0),
+                                ..default()
+                            },
+                            BackgroundColor(c.ctrl_bg),
+                        ))
+                        .with_children(|thumb| {
+                            spawn_vgui_bevel_borders(thumb, c.bright, c.dark);
+                        });
+                });
+                sb.spawn((
+                    VguiComboScrollDown { was_pressed: false },
+                    Button,
+                    Node {
+                        width: Val::Px(16.0),
+                        height: Val::Px(16.0),
+                        justify_content: JustifyContent::Center,
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                    BackgroundColor(c.ctrl_bg),
+                ))
+                .with_children(|dn| {
+                    spawn_vgui_bevel_borders(dn, c.bright, c.dark);
+                    dn.spawn((
+                        crate::VguiDownIconSlot,
+                        ImageNode::default(),
+                        Node {
+                            width: Val::Px(10.0),
+                            height: Val::Px(10.0),
+                            ..default()
+                        },
+                        Visibility::Hidden,
+                    ));
+                });
+            });
+        });
+}
+
+fn combo_items_for(key: TextFieldKey, model: &VguiDialogsModel) -> Vec<String> {
+    match key {
+        TextFieldKey::ComboMapName => model.available_maps.clone(),
+        TextFieldKey::ComboResolution => vec![
+            "800 x 600".to_string(),
+            "1024 x 768".to_string(),
+            "1280 x 720".to_string(),
+            "1920 x 1080".to_string(),
+        ],
+        TextFieldKey::ComboCrosshairSize => vec![
+            "Автоматически".to_string(),
+            "Маленький".to_string(),
+            "Средний".to_string(),
+            "Большой".to_string(),
+        ],
+        _ => Vec::new(),
+    }
+}
+
+fn combo_selected_idx(key: TextFieldKey, model: &VguiDialogsModel, cvars: &LiveCvarView) -> usize {
+    match key {
+        TextFieldKey::ComboMapName => model.selected_map_idx,
+        TextFieldKey::ComboResolution => match (cvars.width, cvars.height) {
+            (1024, 768) => 1,
+            (1280, 720) => 2,
+            (1920, 1080) => 3,
+            _ => 0,
+        },
+        TextFieldKey::ComboCrosshairSize => match cvars.cl_crosshair_size.as_str() {
+            "small" => 1,
+            "medium" => 2,
+            "large" => 3,
+            _ => 0,
+        },
+        _ => 0,
+    }
+}
+
+pub(crate) fn apply_combo_selection(
+    key: TextFieldKey,
+    idx: usize,
+    model: &mut VguiDialogsModel,
+    cvars: &mut LiveCvarView,
+) {
+    match key {
+        TextFieldKey::ComboMapName => {
+            if idx < model.available_maps.len() {
+                model.selected_map_idx = idx;
+            }
+        }
+        TextFieldKey::ComboResolution => {
+            (cvars.width, cvars.height) = match idx {
+                1 => (1024, 768),
+                2 => (1280, 720),
+                3 => (1920, 1080),
+                _ => (800, 600),
+            };
+        }
+        TextFieldKey::ComboCrosshairSize => {
+            cvars.cl_crosshair_size = match idx {
+                1 => "small".to_string(),
+                2 => "medium".to_string(),
+                3 => "large".to_string(),
+                _ => "auto".to_string(),
+            };
+        }
+        _ => {}
+    }
 }
 
 #[allow(clippy::struct_field_names)]
@@ -452,7 +706,16 @@ pub struct DialogInteractionQueries<'w, 's> {
     >,
     check_q: Query<'w, 's, (&'static Interaction, &'static mut VguiCheckBox)>,
     radio_q: Query<'w, 's, (&'static Interaction, &'static mut VguiRadioButton)>,
-    entry_q: Query<'w, 's, (&'static Interaction, &'static VguiTextEntry)>,
+    entry_q: Query<
+        'w,
+        's,
+        (
+            &'static Interaction,
+            &'static VguiTextEntry,
+            &'static GlobalTransform,
+            &'static ComputedNode,
+        ),
+    >,
     row_q: Query<
         'w,
         's,
@@ -469,6 +732,32 @@ pub struct DialogInteractionQueries<'w, 's> {
             &'static ComputedNode,
         ),
     >,
+    combo_item_q: Query<
+        'w,
+        's,
+        (
+            &'static Interaction,
+            &'static mut VguiComboDropdownItem,
+            &'static mut BackgroundColor,
+        ),
+        (
+            Without<VguiDialogButton>,
+            Without<VguiTabButton>,
+            Without<VguiSelectableRow>,
+        ),
+    >,
+    combo_up_q: Query<'w, 's, (&'static Interaction, &'static mut VguiComboScrollUp)>,
+    combo_down_q: Query<'w, 's, (&'static Interaction, &'static mut VguiComboScrollDown)>,
+    combo_track_q: Query<
+        'w,
+        's,
+        (
+            &'static Interaction,
+            &'static GlobalTransform,
+            &'static ComputedNode,
+        ),
+        With<VguiComboScrollTrack>,
+    >,
 }
 
 fn dispatch_dialog_action(
@@ -480,6 +769,15 @@ fn dispatch_dialog_action(
     map_events: &mut EventWriter<LoadMapRequestEvent>,
     match_vm: &VguiMatchViewModel,
 ) {
+    if let DialogButtonAction::ToggleCombo(key) = action {
+        if model.open_combo == Some(key) {
+            model.open_combo = None;
+        } else {
+            model.open_combo = Some(key);
+            model.combo_scroll = 0;
+        }
+        return;
+    }
     let rem = options::handle_options_action(action, model, cvars, dialogs, bind_events);
     let rem =
         rem.and_then(|a| create_game::handle_create_game_action(a, model, dialogs, map_events));
@@ -546,9 +844,34 @@ fn keycode_to_char(key: KeyCode, shift: bool) -> Option<char> {
     })
 }
 
+const TEXT_ENTRY_PAD_X: f32 = 6.0;
+const TEXT_ENTRY_CHAR_W: f32 = 6.5;
+
+fn text_field_str(model: &VguiDialogsModel, key: TextFieldKey) -> Option<&str> {
+    match key {
+        TextFieldKey::OptionsPlayerName => Some(&model.player_name),
+        TextFieldKey::CreateBotCount => Some(&model.create_bot_count),
+        TextFieldKey::CreateHostname => Some(&model.create_hostname),
+        TextFieldKey::CreateMaxPlayers => Some(&model.create_max_players_text),
+        TextFieldKey::CreatePassword => Some(&model.create_password),
+        _ => None,
+    }
+}
+
+fn char_to_byte_idx(s: &str, char_idx: usize) -> usize {
+    s.char_indices().nth(char_idx).map_or(s.len(), |(b, _)| b)
+}
+
+fn text_entry_char_at_cursor(text: &str, cursor_x: f32, left_x: f32) -> usize {
+    let rel = (cursor_x - left_x - TEXT_ENTRY_PAD_X).max(0.0);
+    ((rel / TEXT_ENTRY_CHAR_W).round() as usize).min(text.chars().count())
+}
+
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub fn update_vgui_dialogs_system(
     keyboard: Res<ButtonInput<KeyCode>>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    time: Res<Time>,
     schemes: Res<VguiSchemes>,
     windows: Query<&Window, With<PrimaryWindow>>,
     mut dialogs: ResMut<VguiDialogState>,
@@ -558,6 +881,7 @@ pub fn update_vgui_dialogs_system(
     mut bind_events: EventWriter<BindChangeEvent>,
     mut map_events: EventWriter<LoadMapRequestEvent>,
     mut audio_events: EventWriter<VguiAudioEvent>,
+    mut wheel_events: EventReader<bevy::input::mouse::MouseWheel>,
     mut vis_sets: ParamSet<(
         Query<&mut Visibility, With<VguiOptionsDialogRoot>>,
         Query<&mut Visibility, With<VguiCreateGameDialogRoot>>,
@@ -588,7 +912,109 @@ pub fn update_vgui_dialogs_system(
     if !dialogs.any_open() {
         model.capturing_bind_idx = None;
         model.focused_text_field = None;
+        model.text_selection_anchor = None;
+        model.dragging_text_field = None;
+        model.open_combo = None;
+        model.dragging_combo_scroll = false;
         return;
+    }
+
+    let cursor_pos = windows.get_single().ok().and_then(Window::cursor_position);
+    let now = time.elapsed_secs_f64();
+
+    if !mouse.pressed(MouseButton::Left) {
+        model.dragging_combo_scroll = false;
+        if model.dragging_text_field.is_some() {
+            model.dragging_text_field = None;
+            if model.text_selection_anchor == Some(model.text_cursor_pos) {
+                model.text_selection_anchor = None;
+            }
+        }
+    }
+
+    if let Some(open_key) = model.open_combo {
+        let items = combo_items_for(open_key, &model);
+        let max_scroll = items.len().saturating_sub(MAX_COMBO_VISIBLE_ROWS);
+        for ev in wheel_events.read() {
+            if ev.y < 0.0 {
+                model.combo_scroll = (model.combo_scroll + 1).min(max_scroll);
+            } else if ev.y > 0.0 {
+                model.combo_scroll = model.combo_scroll.saturating_sub(1);
+            }
+        }
+        for (interaction, mut up) in &mut ui.combo_up_q {
+            if *interaction == Interaction::Pressed {
+                if !up.was_pressed {
+                    up.was_pressed = true;
+                    model.combo_scroll = model.combo_scroll.saturating_sub(1);
+                }
+            } else {
+                up.was_pressed = false;
+            }
+        }
+        for (interaction, mut dn) in &mut ui.combo_down_q {
+            if *interaction == Interaction::Pressed {
+                if !dn.was_pressed {
+                    dn.was_pressed = true;
+                    model.combo_scroll = (model.combo_scroll + 1).min(max_scroll);
+                }
+            } else {
+                dn.was_pressed = false;
+            }
+        }
+        for (interaction, gt, computed) in &ui.combo_track_q {
+            if *interaction == Interaction::Pressed {
+                model.dragging_combo_scroll = true;
+            }
+            if model.dragging_combo_scroll
+                && let Some(cursor) = cursor_pos
+            {
+                let inv = computed.inverse_scale_factor();
+                let h = (computed.size().y * inv).max(1.0);
+                let top_y = gt.translation().y * inv - h * 0.5;
+                let t = ((cursor.y - top_y) / h).clamp(0.0, 1.0);
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                {
+                    model.combo_scroll = (t * max_scroll as f32).round() as usize;
+                }
+            }
+        }
+        let selected = combo_selected_idx(open_key, &model, &cvars);
+        for (interaction, mut item, mut bg) in &mut ui.combo_item_q {
+            let abs_idx = model.combo_scroll + item.row_idx;
+            match interaction {
+                Interaction::Pressed => {
+                    if !item.was_pressed {
+                        item.was_pressed = true;
+                        audio_events.send(VguiAudioEvent {
+                            sound_path: "UI/buttonclick.wav".to_string(),
+                        });
+                        apply_combo_selection(open_key, abs_idx, &mut model, &mut cvars);
+                        model.open_combo = None;
+                        model.dragging_combo_scroll = false;
+                    }
+                    bg.0 = c.select_bg;
+                }
+                Interaction::Hovered => {
+                    item.was_pressed = false;
+                    bg.0 = c.select_bg;
+                }
+                Interaction::None => {
+                    item.was_pressed = false;
+                    bg.0 = if abs_idx == selected {
+                        c.select_bg
+                    } else {
+                        Color::NONE
+                    };
+                }
+            }
+        }
+    } else {
+        wheel_events.clear();
+        model.dragging_combo_scroll = false;
+        for (_, mut item, _) in &mut ui.combo_item_q {
+            item.was_pressed = false;
+        }
     }
 
     // Key capture for Options Keyboard rebinding
@@ -610,6 +1036,13 @@ pub fn update_vgui_dialogs_system(
         model.capturing_bind_idx = None;
     } else if let Some(field) = model.focused_text_field {
         let shift = keyboard.pressed(KeyCode::ShiftLeft) || keyboard.pressed(KeyCode::ShiftRight);
+        let ctrl =
+            keyboard.pressed(KeyCode::ControlLeft) || keyboard.pressed(KeyCode::ControlRight);
+        let mut cursor = model.text_cursor_pos;
+        let mut anchor = model.text_selection_anchor;
+        let mut unfocus = false;
+        let mut edited = false;
+
         let target_buf: Option<&mut String> = match field {
             TextFieldKey::OptionsPlayerName => Some(&mut model.player_name),
             TextFieldKey::CreateBotCount => Some(&mut model.create_bot_count),
@@ -619,18 +1052,119 @@ pub fn update_vgui_dialogs_system(
             _ => None,
         };
         if let Some(buf) = target_buf {
+            let delete_selection =
+                |b: &mut String, cur: &mut usize, anc: &mut Option<usize>| -> bool {
+                    if let Some(a) = *anc
+                        && a != *cur
+                    {
+                        let len = b.chars().count();
+                        let lo = a.min(*cur).min(len);
+                        let hi = a.max(*cur).min(len);
+                        let lo_b = char_to_byte_idx(b, lo);
+                        let hi_b = char_to_byte_idx(b, hi);
+                        b.replace_range(lo_b..hi_b, "");
+                        *cur = lo;
+                        *anc = None;
+                        return true;
+                    }
+                    *anc = None;
+                    false
+                };
+
+            cursor = cursor.min(buf.chars().count());
             for &key in keyboard.get_just_pressed() {
-                if key == KeyCode::Backspace {
-                    buf.pop();
+                if ctrl && key == KeyCode::KeyA {
+                    anchor = Some(0);
+                    cursor = buf.chars().count();
+                    edited = true;
+                } else if key == KeyCode::ArrowLeft {
+                    if shift {
+                        if anchor.is_none() {
+                            anchor = Some(cursor);
+                        }
+                        cursor = cursor.saturating_sub(1);
+                    } else if let Some(a) = anchor
+                        && a != cursor
+                    {
+                        cursor = a.min(cursor);
+                        anchor = None;
+                    } else {
+                        anchor = None;
+                        cursor = cursor.saturating_sub(1);
+                    }
+                    edited = true;
+                } else if key == KeyCode::ArrowRight {
+                    let len = buf.chars().count();
+                    if shift {
+                        if anchor.is_none() {
+                            anchor = Some(cursor);
+                        }
+                        cursor = (cursor + 1).min(len);
+                    } else if let Some(a) = anchor
+                        && a != cursor
+                    {
+                        cursor = a.max(cursor).min(len);
+                        anchor = None;
+                    } else {
+                        anchor = None;
+                        cursor = (cursor + 1).min(len);
+                    }
+                    edited = true;
+                } else if key == KeyCode::Home {
+                    if shift && anchor.is_none() {
+                        anchor = Some(cursor);
+                    } else if !shift {
+                        anchor = None;
+                    }
+                    cursor = 0;
+                    edited = true;
+                } else if key == KeyCode::End {
+                    if shift && anchor.is_none() {
+                        anchor = Some(cursor);
+                    } else if !shift {
+                        anchor = None;
+                    }
+                    cursor = buf.chars().count();
+                    edited = true;
+                } else if key == KeyCode::Backspace {
+                    if !delete_selection(buf, &mut cursor, &mut anchor) && cursor > 0 {
+                        let lo_b = char_to_byte_idx(buf, cursor - 1);
+                        let hi_b = char_to_byte_idx(buf, cursor);
+                        buf.replace_range(lo_b..hi_b, "");
+                        cursor -= 1;
+                    }
+                    edited = true;
+                } else if key == KeyCode::Delete {
+                    if !delete_selection(buf, &mut cursor, &mut anchor)
+                        && cursor < buf.chars().count()
+                    {
+                        let lo_b = char_to_byte_idx(buf, cursor);
+                        let hi_b = char_to_byte_idx(buf, cursor + 1);
+                        buf.replace_range(lo_b..hi_b, "");
+                    }
+                    edited = true;
                 } else if key == KeyCode::Enter || key == KeyCode::Escape {
-                    model.focused_text_field = None;
+                    unfocus = true;
                     break;
-                } else if let Some(ch) = keycode_to_char(key, shift)
-                    && buf.len() < 32
-                {
-                    buf.push(ch);
+                } else if !ctrl && let Some(ch) = keycode_to_char(key, shift) {
+                    delete_selection(buf, &mut cursor, &mut anchor);
+                    if buf.chars().count() < 32 {
+                        let ins_b = char_to_byte_idx(buf, cursor);
+                        buf.insert(ins_b, ch);
+                        cursor += 1;
+                        edited = true;
+                    }
                 }
             }
+        }
+        model.text_cursor_pos = cursor;
+        model.text_selection_anchor = anchor;
+        if edited {
+            model.last_text_edit_time = now;
+        }
+        if unfocus {
+            model.focused_text_field = None;
+            model.text_selection_anchor = None;
         }
     }
 
@@ -679,6 +1213,7 @@ pub fn update_vgui_dialogs_system(
                         model.browser_tab = ServerBrowserTab::from_index(tab.index);
                     }
                 }
+                model.open_combo = None;
             }
         } else {
             tab.was_pressed = false;
@@ -729,9 +1264,40 @@ pub fn update_vgui_dialogs_system(
         }
     }
 
-    for (interaction, entry) in &ui.entry_q {
-        if *interaction == Interaction::Pressed && entry.editable {
+    let just_clicked_left = mouse.just_pressed(MouseButton::Left);
+    for (interaction, entry, gt, computed) in &ui.entry_q {
+        if !entry.editable {
+            continue;
+        }
+        let inv = computed.inverse_scale_factor();
+        let w = computed.size().x * inv;
+        let left_x = gt.translation().x * inv - w * 0.5;
+        let text_len = text_field_str(&model, entry.key).map_or(0, |s| s.chars().count());
+        let clicked_idx = cursor_pos.map_or(text_len, |cp| {
+            text_field_str(&model, entry.key)
+                .map_or(0, |s| text_entry_char_at_cursor(s, cp.x, left_x))
+        });
+
+        if *interaction == Interaction::Pressed && just_clicked_left {
+            let is_double = model.last_text_click_field == Some(entry.key)
+                && (now - model.last_text_click_time) <= 0.35;
             model.focused_text_field = Some(entry.key);
+            model.last_text_edit_time = now;
+            if is_double {
+                model.text_selection_anchor = Some(0);
+                model.text_cursor_pos = text_len;
+                model.dragging_text_field = None;
+                model.last_text_click_time = -10.0;
+            } else {
+                model.text_cursor_pos = clicked_idx;
+                model.text_selection_anchor = Some(clicked_idx);
+                model.dragging_text_field = Some(entry.key);
+                model.last_text_click_time = now;
+                model.last_text_click_field = Some(entry.key);
+            }
+        } else if model.dragging_text_field == Some(entry.key) && mouse.pressed(MouseButton::Left) {
+            model.text_cursor_pos = clicked_idx;
+            model.last_text_edit_time = now;
         }
     }
 
@@ -750,13 +1316,12 @@ pub fn update_vgui_dialogs_system(
         }
     }
 
-    if let Ok(win) = windows.get_single()
-        && let Some(cursor) = win.cursor_position()
-    {
+    if let Some(cursor) = cursor_pos {
         for (interaction, track, gt, computed) in &ui.slider_q {
             if *interaction == Interaction::Pressed {
-                let w = computed.size().x.max(1.0);
-                let left_x = gt.translation().x - w * 0.5;
+                let inv = computed.inverse_scale_factor();
+                let w = (computed.size().x * inv).max(1.0);
+                let left_x = gt.translation().x * inv - w * 0.5;
                 let t = ((cursor.x - left_x) / w).clamp(0.0, 1.0);
                 let val = track.min + t * (track.max - track.min);
                 match track.key {
@@ -777,9 +1342,21 @@ pub struct WidgetSyncQueries<'w, 's> {
     tab_btn_q: Query<
         'w,
         's,
-        (&'static VguiTabButton, &'static mut BackgroundColor),
-        Without<VguiSelectableRow>,
+        (
+            &'static VguiTabButton,
+            &'static mut BackgroundColor,
+            &'static mut Node,
+        ),
+        (
+            Without<VguiSelectableRow>,
+            Without<VguiTabPane>,
+            Without<VguiSliderThumb>,
+            Without<VguiComboDropdownOverlay>,
+            Without<VguiComboDropdownItem>,
+        ),
     >,
+    tab_label_q:
+        Query<'w, 's, (&'static VguiTabLabel, &'static mut TextColor), Without<VguiCheckLabel>>,
     pane_q: Query<
         'w,
         's,
@@ -789,8 +1366,20 @@ pub struct WidgetSyncQueries<'w, 's> {
     check_q: Query<
         'w,
         's,
-        (&'static VguiCheckMark, &'static mut Text),
         (
+            &'static VguiCheckMark,
+            &'static mut ImageNode,
+            &'static mut Visibility,
+        ),
+        (Without<VguiRadioDot>, Without<VguiComboDropdownOverlay>),
+    >,
+    check_label_q: Query<
+        'w,
+        's,
+        (&'static VguiCheckLabel, &'static mut TextColor),
+        (
+            Without<VguiTabLabel>,
+            Without<VguiCheckMark>,
             Without<VguiTextEntryLabel>,
             Without<VguiSliderReadout>,
             Without<VguiKeyBindCell>,
@@ -885,6 +1474,55 @@ pub struct WidgetSyncQueries<'w, 's> {
             Without<VguiKeyBindCell>,
             Without<VguiKeyBindCaptureHint>,
             Without<VguiServerRowCell>,
+            Without<VguiComboDropdownItemLabel>,
+        ),
+    >,
+    combo_overlay_q: Query<
+        'w,
+        's,
+        (&'static mut Node, &'static mut Visibility),
+        (
+            With<VguiComboDropdownOverlay>,
+            Without<VguiTabButton>,
+            Without<VguiTabPane>,
+            Without<VguiSliderThumb>,
+            Without<VguiComboDropdownItem>,
+            Without<VguiRadioDot>,
+            Without<VguiCheckMark>,
+        ),
+    >,
+    combo_anchor_q: Query<
+        'w,
+        's,
+        (
+            &'static VguiComboBoxAnchor,
+            &'static GlobalTransform,
+            &'static ComputedNode,
+        ),
+    >,
+    combo_row_q: Query<
+        'w,
+        's,
+        (&'static VguiComboDropdownItem, &'static mut Node),
+        (
+            Without<VguiComboDropdownOverlay>,
+            Without<VguiTabButton>,
+            Without<VguiTabPane>,
+            Without<VguiSliderThumb>,
+        ),
+    >,
+    combo_label_q: Query<
+        'w,
+        's,
+        (&'static VguiComboDropdownItemLabel, &'static mut Text),
+        (
+            Without<VguiCheckMark>,
+            Without<VguiTextEntryLabel>,
+            Without<VguiSliderReadout>,
+            Without<VguiKeyBindCell>,
+            Without<VguiKeyBindCaptureHint>,
+            Without<VguiServerRowCell>,
+            Without<VguiPlayerRowCell>,
         ),
     >,
 }
@@ -893,23 +1531,44 @@ pub struct WidgetSyncQueries<'w, 's> {
 pub fn sync_vgui_dialog_widgets_system(
     dialogs: Res<VguiDialogState>,
     schemes: Res<VguiSchemes>,
+    icons: Res<crate::VguiIcons>,
     model: Res<VguiDialogsModel>,
     cvars: Res<LiveCvarView>,
     match_vm: Res<VguiMatchViewModel>,
     mut q: WidgetSyncQueries,
 ) {
     if !dialogs.any_open() {
+        for (_, mut vis) in &mut q.combo_overlay_q {
+            if *vis != Visibility::Hidden {
+                *vis = Visibility::Hidden;
+            }
+        }
         return;
     }
     let c = TrackerColors::from_schemes(&schemes);
 
-    for (tab, mut bg) in &mut q.tab_btn_q {
+    for (tab, mut bg, mut node) in &mut q.tab_btn_q {
         let active = match tab.group {
             TabGroup::Options => model.options_tab.to_index() == tab.index,
             TabGroup::CreateGame => model.create_game_tab == tab.index,
             TabGroup::ServerBrowser => model.browser_tab.to_index() == tab.index,
         };
-        bg.0 = if active { c.ctrl_bg } else { c.win_bg };
+        bg.0 = c.ctrl_bg;
+        node.margin.top = if active { Val::Px(0.0) } else { Val::Px(2.0) };
+        node.padding.top = if active { Val::Px(5.0) } else { Val::Px(4.0) };
+        node.padding.bottom = if active { Val::Px(5.0) } else { Val::Px(4.0) };
+    }
+
+    for (tab_lbl, mut color) in &mut q.tab_label_q {
+        let active = match tab_lbl.group {
+            TabGroup::Options => model.options_tab.to_index() == tab_lbl.index,
+            TabGroup::CreateGame => model.create_game_tab == tab_lbl.index,
+            TabGroup::ServerBrowser => model.browser_tab.to_index() == tab_lbl.index,
+        };
+        let next = if active { c.gold } else { c.text };
+        if color.0 != next {
+            color.0 = next;
+        }
     }
 
     for (pane, mut node) in &mut q.pane_q {
@@ -921,22 +1580,39 @@ pub fn sync_vgui_dialog_widgets_system(
         node.display = if active { Display::Flex } else { Display::None };
     }
 
-    for (chk, mut txt) in &mut q.check_q {
-        let checked = match chk.0 {
-            CheckStateKey::RawInput => cvars.m_rawinput,
-            CheckStateKey::MouseFilter => cvars.m_filter,
-            CheckStateKey::Fullscreen => cvars.fullscreen,
-            CheckStateKey::RightHand => cvars.cl_righthand,
-            CheckStateKey::CrosshairTranslucent => cvars.cl_crosshair_translucent,
-            CheckStateKey::VoiceEnable => model.voice_enabled,
-            CheckStateKey::CreateEnableBots => model.create_bots_enabled,
-            CheckStateKey::CreateSvLan => model.create_sv_lan,
-            CheckStateKey::BotFlag(bit) => (model.create_bot_flags & (1u16 << bit)) != 0,
-            CheckStateKey::ServerFilterNonEmpty => model.filter_non_empty,
+    let check_state = |key: CheckStateKey| match key {
+        CheckStateKey::RawInput => cvars.m_rawinput,
+        CheckStateKey::MouseFilter => cvars.m_filter,
+        CheckStateKey::Fullscreen => cvars.fullscreen,
+        CheckStateKey::RightHand => cvars.cl_righthand,
+        CheckStateKey::CrosshairTranslucent => cvars.cl_crosshair_translucent,
+        CheckStateKey::VoiceEnable => model.voice_enabled,
+        CheckStateKey::CreateEnableBots => model.create_bots_enabled,
+        CheckStateKey::CreateSvLan => model.create_sv_lan,
+        CheckStateKey::BotFlag(bit) => (model.create_bot_flags & (1u16 << bit)) != 0,
+        CheckStateKey::ServerFilterNonEmpty => model.filter_non_empty,
+    };
+
+    for (chk, mut img, mut vis) in &mut q.check_q {
+        if let Some(ref handle) = icons.check_icon
+            && img.image != *handle
+        {
+            img.image = handle.clone();
+        }
+        let next = if check_state(chk.0) {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
         };
-        let mark = if checked { "x" } else { "" };
-        if **txt != mark {
-            (**txt) = mark.to_string();
+        if *vis != next {
+            *vis = next;
+        }
+    }
+
+    for (lbl, mut color) in &mut q.check_label_q {
+        let next = if check_state(lbl.0) { c.gold } else { c.text };
+        if color.0 != next {
+            color.0 = next;
         }
     }
 
@@ -1114,6 +1790,168 @@ pub fn sync_vgui_dialog_widgets_system(
         };
         if **txt != val {
             (**txt) = val;
+        }
+    }
+
+    if let Some(open_key) = model.open_combo {
+        let items = combo_items_for(open_key, &model);
+        let anchor = q.combo_anchor_q.iter().find(|(a, _, _)| a.0 == open_key);
+        for (mut node, mut vis) in &mut q.combo_overlay_q {
+            if let Some((_, gt, computed)) = anchor {
+                let inv = computed.inverse_scale_factor();
+                let sz = computed.size() * inv;
+                let center = gt.translation().truncate() * inv;
+                node.left = Val::Px(center.x - sz.x * 0.5);
+                node.top = Val::Px(center.y + sz.y * 0.5);
+                node.width = Val::Px(sz.x.max(120.0));
+                *vis = Visibility::Inherited;
+            } else {
+                *vis = Visibility::Hidden;
+            }
+        }
+        for (item, mut node) in &mut q.combo_row_q {
+            let abs_idx = model.combo_scroll + item.row_idx;
+            node.display = if abs_idx < items.len() {
+                Display::Flex
+            } else {
+                Display::None
+            };
+        }
+        for (lbl, mut txt) in &mut q.combo_label_q {
+            let abs_idx = model.combo_scroll + lbl.0;
+            let next = items.get(abs_idx).map_or("", String::as_str);
+            if **txt != next {
+                (**txt) = next.to_string();
+            }
+        }
+    } else {
+        for (_, mut vis) in &mut q.combo_overlay_q {
+            if *vis != Visibility::Hidden {
+                *vis = Visibility::Hidden;
+            }
+        }
+    }
+}
+
+/// Syncs ComboBox scrollbar thumb geometry and TextEntry caret/selection visuals.
+#[allow(clippy::too_many_arguments)]
+pub fn sync_vgui_combo_scroll_and_text_fx_system(
+    time: Res<Time>,
+    dialogs: Res<VguiDialogState>,
+    model: Res<VguiDialogsModel>,
+    mut sb_q: Query<
+        &mut Node,
+        (
+            With<VguiComboScrollBar>,
+            Without<VguiComboScrollThumb>,
+            Without<VguiTextCaret>,
+            Without<VguiTextSelectionHighlight>,
+        ),
+    >,
+    mut thumb_q: Query<
+        &mut Node,
+        (
+            With<VguiComboScrollThumb>,
+            Without<VguiComboScrollBar>,
+            Without<VguiTextCaret>,
+            Without<VguiTextSelectionHighlight>,
+        ),
+    >,
+    mut caret_q: Query<
+        (&VguiTextCaret, &mut Node, &mut Visibility),
+        (
+            Without<VguiComboScrollBar>,
+            Without<VguiComboScrollThumb>,
+            Without<VguiTextSelectionHighlight>,
+            Without<VguiTabBottomBorder>,
+        ),
+    >,
+    mut sel_q: Query<
+        (&VguiTextSelectionHighlight, &mut Node, &mut Visibility),
+        (
+            Without<VguiComboScrollBar>,
+            Without<VguiComboScrollThumb>,
+            Without<VguiTextCaret>,
+            Without<VguiTabBottomBorder>,
+        ),
+    >,
+    mut tab_bottom_q: Query<
+        (&VguiTabBottomBorder, &mut Visibility),
+        (Without<VguiTextCaret>, Without<VguiTextSelectionHighlight>),
+    >,
+) {
+    for (tb, mut vis) in &mut tab_bottom_q {
+        let active = match tb.group {
+            TabGroup::Options => model.options_tab.to_index() == tb.index,
+            TabGroup::CreateGame => model.create_game_tab == tb.index,
+            TabGroup::ServerBrowser => model.browser_tab.to_index() == tb.index,
+        };
+        let next = if active {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        };
+        if *vis != next {
+            *vis = next;
+        }
+    }
+    if let Some(open_key) = model.open_combo {
+        let items = combo_items_for(open_key, &model);
+        let needs_scroll = items.len() > MAX_COMBO_VISIBLE_ROWS;
+        for mut sb_node in &mut sb_q {
+            sb_node.display = if needs_scroll {
+                Display::Flex
+            } else {
+                Display::None
+            };
+        }
+        if needs_scroll {
+            let total = items.len().max(1) as f32;
+            let vis_f = MAX_COMBO_VISIBLE_ROWS as f32;
+            let thumb_pct = ((vis_f / total) * 100.0).clamp(15.0, 100.0);
+            let max_scroll = items.len().saturating_sub(MAX_COMBO_VISIBLE_ROWS);
+            let scroll_frac = if max_scroll == 0 {
+                0.0
+            } else {
+                (model.combo_scroll as f32 / max_scroll as f32).clamp(0.0, 1.0)
+            };
+            for mut thumb_node in &mut thumb_q {
+                thumb_node.height = Val::Percent(thumb_pct);
+                thumb_node.top = Val::Percent(scroll_frac * (100.0 - thumb_pct));
+            }
+        }
+    }
+
+    let now = time.elapsed_secs_f64();
+    let caret_blink_on =
+        (now - model.last_text_edit_time) < 0.5 || ((now * 2.0) as u64).is_multiple_of(2);
+
+    for (caret, mut node, mut vis) in &mut caret_q {
+        let active = dialogs.any_open() && model.focused_text_field == Some(caret.0);
+        if active && caret_blink_on {
+            let len = text_field_str(&model, caret.0).map_or(0, |s| s.chars().count());
+            let pos = model.text_cursor_pos.min(len);
+            node.left = Val::Px(TEXT_ENTRY_PAD_X + pos as f32 * TEXT_ENTRY_CHAR_W);
+            *vis = Visibility::Inherited;
+        } else if *vis != Visibility::Hidden {
+            *vis = Visibility::Hidden;
+        }
+    }
+
+    for (sel, mut node, mut vis) in &mut sel_q {
+        let active = dialogs.any_open() && model.focused_text_field == Some(sel.0);
+        if active
+            && let Some(anchor) = model.text_selection_anchor
+            && anchor != model.text_cursor_pos
+        {
+            let len = text_field_str(&model, sel.0).map_or(0, |s| s.chars().count());
+            let lo = anchor.min(model.text_cursor_pos).min(len);
+            let hi = anchor.max(model.text_cursor_pos).min(len);
+            node.left = Val::Px(TEXT_ENTRY_PAD_X + lo as f32 * TEXT_ENTRY_CHAR_W);
+            node.width = Val::Px(((hi - lo) as f32 * TEXT_ENTRY_CHAR_W).max(0.0));
+            *vis = Visibility::Inherited;
+        } else if *vis != Visibility::Hidden {
+            *vis = Visibility::Hidden;
         }
     }
 }

@@ -258,7 +258,9 @@ pub(super) fn spawn_options_dialog(
                             },
                             "CrosshairSizeCombo" => ResControlBinding::ComboBox {
                                 key: TextFieldKey::ComboCrosshairSize,
-                                action: DialogButtonAction::CycleCrosshairSize,
+                                action: DialogButtonAction::ToggleCombo(
+                                    TextFieldKey::ComboCrosshairSize,
+                                ),
                             },
                             "CrosshairTranslucent" => ResControlBinding::CheckButton {
                                 key: CheckStateKey::CrosshairTranslucent,
@@ -342,7 +344,7 @@ pub(super) fn spawn_options_dialog(
                                                         font: font.clone(),
                                                         font_size: 11.0,
                                                         font_smoothing:
-                                                            bevy::text::FontSmoothing::None,
+                                                            bevy::text::FontSmoothing::AntiAliased,
                                                     },
                                                     TextColor(c.text),
                                                 ));
@@ -387,7 +389,7 @@ pub(super) fn spawn_options_dialog(
                                                             font: font.clone(),
                                                             font_size: 11.0,
                                                             font_smoothing:
-                                                                bevy::text::FontSmoothing::None,
+                                                                bevy::text::FontSmoothing::AntiAliased,
                                                         },
                                                         TextColor(c.text),
                                                     ));
@@ -414,7 +416,7 @@ pub(super) fn spawn_options_dialog(
                             TextFont {
                                 font: font.clone(),
                                 font_size: 11.0,
-                                font_smoothing: bevy::text::FontSmoothing::None,
+                                font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                             },
                             TextColor(c.gold),
                         ));
@@ -560,7 +562,9 @@ pub(super) fn spawn_options_dialog(
                         |spec| match spec.field_name.as_str() {
                             "ResolutionCombo" => ResControlBinding::ComboBox {
                                 key: TextFieldKey::ComboResolution,
-                                action: DialogButtonAction::CycleResolution,
+                                action: DialogButtonAction::ToggleCombo(
+                                    TextFieldKey::ComboResolution,
+                                ),
                             },
                             "WindowedCheck" => ResControlBinding::CheckButton {
                                 key: CheckStateKey::Fullscreen,
@@ -627,6 +631,7 @@ pub(super) fn spawn_options_dialog(
             flex_direction: FlexDirection::Row,
             justify_content: JustifyContent::FlexEnd,
             column_gap: Val::Px(6.0),
+            margin: UiRect::new(Val::Px(0.0), Val::Px(0.0), Val::Px(6.0), Val::Px(2.0)),
             ..default()
         })
         .with_children(|row| {

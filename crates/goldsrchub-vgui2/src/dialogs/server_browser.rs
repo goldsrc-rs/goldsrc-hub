@@ -221,7 +221,7 @@ pub(super) fn spawn_server_browser_dialog(
                                         TextFont {
                                             font: font.clone(),
                                             font_size: 11.0,
-                                            font_smoothing: bevy::text::FontSmoothing::None,
+                                            font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                                         },
                                         TextColor(c.text),
                                     ));
@@ -264,7 +264,8 @@ pub(super) fn spawn_server_browser_dialog(
                                             TextFont {
                                                 font: font.clone(),
                                                 font_size: 11.0,
-                                                font_smoothing: bevy::text::FontSmoothing::None,
+                                                font_smoothing:
+                                                    bevy::text::FontSmoothing::AntiAliased,
                                             },
                                             TextColor(c.text),
                                         ));
@@ -285,6 +286,7 @@ pub(super) fn spawn_server_browser_dialog(
             align_items: AlignItems::Center,
             flex_wrap: FlexWrap::Wrap,
             row_gap: Val::Px(4.0),
+            margin: UiRect::vertical(Val::Px(6.0)),
             ..default()
         })
         .with_children(|bar| {
@@ -317,7 +319,7 @@ pub(super) fn spawn_server_browser_dialog(
                         TextFont {
                             font: font.clone(),
                             font_size: 11.0,
-                            font_smoothing: bevy::text::FontSmoothing::None,
+                            font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                         },
                         TextColor(c.text),
                     ));

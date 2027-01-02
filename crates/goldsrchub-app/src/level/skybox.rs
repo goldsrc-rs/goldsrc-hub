@@ -166,34 +166,47 @@ pub fn spawn_skybox(
         let quad_mesh = create_skybox_face_mesh(face_positions, face_uvs);
         let mesh_handle = meshes.add(quad_mesh);
 
-        let img_handle = if let Some(path) = find_skybox_file(sky_name, suffix, search_dirs)
-            && let Ok(file_bytes) = fs::read(&path)
-            && let Ok(tga) = decode_tga(&file_bytes)
-        {
-            face_pixels[face_idx] = Some((tga.width, tga.height, tga.rgba.clone()));
-            let mut img = Image::new(
-                Extent3d {
-                    width: tga.width,
-                    height: tga.height,
-                    depth_or_array_layers: 1,
+        let img_handle = find_skybox_file(sky_name, suffix, search_dirs).map_or_else(
+            || {
+                tracing::warn!(sky_name, suffix, "Skybox TGA face not found in search dirs");
+                None
+            },
+            |path| match fs::read(&path) {
+                Ok(file_bytes) => match decode_tga(&file_bytes) {
+                    Ok(tga) => {
+                        face_pixels[face_idx] = Some((tga.width, tga.height, tga.rgba.clone()));
+                        let mut img = Image::new(
+                            Extent3d {
+                                width: tga.width,
+                                height: tga.height,
+                                depth_or_array_layers: 1,
+                            },
+                            TextureDimension::D2,
+                            tga.rgba,
+                            TextureFormat::Rgba8UnormSrgb,
+                            RenderAssetUsages::default(),
+                        );
+                        img.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+                            address_mode_u: ImageAddressMode::ClampToEdge,
+                            address_mode_v: ImageAddressMode::ClampToEdge,
+                            address_mode_w: ImageAddressMode::ClampToEdge,
+                            mag_filter: bevy::image::ImageFilterMode::Linear,
+                            min_filter: bevy::image::ImageFilterMode::Linear,
+                            ..default()
+                        });
+                        Some(images.add(img))
+                    }
+                    Err(err) => {
+                        tracing::warn!(sky_name, suffix, path = %path.display(), %err, "Failed to decode skybox TGA");
+                        None
+                    }
                 },
-                TextureDimension::D2,
-                tga.rgba,
-                TextureFormat::Rgba8UnormSrgb,
-                RenderAssetUsages::default(),
-            );
-            img.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
-                address_mode_u: ImageAddressMode::ClampToEdge,
-                address_mode_v: ImageAddressMode::ClampToEdge,
-                address_mode_w: ImageAddressMode::ClampToEdge,
-                mag_filter: bevy::image::ImageFilterMode::Linear,
-                min_filter: bevy::image::ImageFilterMode::Linear,
-                ..default()
-            });
-            Some(images.add(img))
-        } else {
-            None
-        };
+                Err(err) => {
+                    tracing::warn!(sky_name, suffix, path = %path.display(), %err, "Failed to read skybox TGA");
+                    None
+                }
+            },
+        );
 
         let mat = StandardMaterial {
             base_color: Color::WHITE,
@@ -238,7 +251,10 @@ pub fn spawn_skybox(
         {
             cube_data.extend_from_slice(px);
         } else {
-            cube_data.extend(std::iter::repeat_n(0, layer_bytes));
+            let px_count = (cw * ch) as usize;
+            for _ in 0..px_count {
+                cube_data.extend_from_slice(&[20u8, 24, 32, 255]);
+            }
         }
     }
     let mut cubemap = Image::new(

@@ -888,6 +888,7 @@ pub fn poll_async_level_load_system(
             ..default()
         });
         commands.spawn((
+            WorldLevelEntity,
             Mesh3d(plane_mesh),
             MeshMaterial3d(plane_mat),
             Transform::IDENTITY,
@@ -896,12 +897,7 @@ pub fn poll_async_level_load_system(
 }
 
 #[allow(clippy::too_many_lines)]
-pub fn setup_level(
-    mut commands: Commands,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    mut dyn_mats: ResMut<BspDynamicMaterials>,
-) {
+pub fn setup_level(mut commands: Commands, mut dyn_mats: ResMut<BspDynamicMaterials>) {
     dyn_mats.all.clear();
     dyn_mats.water.clear();
     commands.init_resource::<crate::sprite::DecalSoABatch>();
@@ -929,18 +925,7 @@ pub fn setup_level(
         let pending = spawn_async_level_load_task(bsp_path.to_path_buf(), map_stem, true);
         commands.insert_resource(pending);
     } else {
-        tracing::warn!("Sample BSP map not found, spawning fallback grid arena");
-        let plane_mesh = meshes.add(Plane3d::default().mesh().size(1000.0, 1000.0));
-        let plane_mat = materials.add(StandardMaterial {
-            base_color: Color::srgb(0.25, 0.35, 0.45),
-            perceptual_roughness: 0.7,
-            ..default()
-        });
-        commands.spawn((
-            Mesh3d(plane_mesh),
-            MeshMaterial3d(plane_mat),
-            Transform::IDENTITY,
-        ));
+        tracing::info!("No startup BSP map specified; starting in disconnected Main Menu");
     }
 
     // 3. Spawn Tournament First-Person Player Camera (with Spectator mode support via 'M' / 'F3')

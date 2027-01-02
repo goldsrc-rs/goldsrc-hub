@@ -314,7 +314,7 @@ pub(super) fn update_speedometer_system(
             {
                 font.font = ef.clone();
                 font.font_size = 13.5;
-                font.font_smoothing = bevy::text::FontSmoothing::None;
+                font.font_smoothing = bevy::text::FontSmoothing::AntiAliased;
             }
             if !vis.get() {
                 continue;

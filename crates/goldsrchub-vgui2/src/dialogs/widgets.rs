@@ -44,6 +44,18 @@ pub struct VguiTabButton {
     pub was_pressed: bool,
 }
 
+#[derive(Component, Debug, Clone, Copy)]
+pub struct VguiTabLabel {
+    pub group: TabGroup,
+    pub index: usize,
+}
+
+#[derive(Component, Debug, Clone, Copy)]
+pub struct VguiTabBottomBorder {
+    pub group: TabGroup,
+    pub index: usize,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TabGroup {
     Options,
@@ -80,6 +92,9 @@ pub enum CheckStateKey {
 #[derive(Component, Debug, Clone, Copy)]
 pub struct VguiCheckMark(pub CheckStateKey);
 
+#[derive(Component, Debug, Clone, Copy)]
+pub struct VguiCheckLabel(pub CheckStateKey);
+
 #[derive(Component, Debug, Clone)]
 pub struct VguiRadioButton {
     pub action: DialogButtonAction,
@@ -111,6 +126,31 @@ pub struct VguiTextEntry {
 #[derive(Component, Debug, Clone, Copy)]
 pub struct VguiTextEntryLabel(pub TextFieldKey);
 
+#[derive(Component, Debug, Clone, Copy)]
+pub struct VguiTextCaret(pub TextFieldKey);
+
+#[derive(Component, Debug, Clone, Copy)]
+pub struct VguiTextSelectionHighlight(pub TextFieldKey);
+
+#[derive(Component, Debug, Clone, Copy)]
+pub struct VguiComboScrollBar;
+
+#[derive(Component, Debug, Clone, Copy)]
+pub struct VguiComboScrollUp {
+    pub was_pressed: bool,
+}
+
+#[derive(Component, Debug, Clone, Copy)]
+pub struct VguiComboScrollDown {
+    pub was_pressed: bool,
+}
+
+#[derive(Component, Debug, Clone, Copy)]
+pub struct VguiComboScrollTrack;
+
+#[derive(Component, Debug, Clone, Copy)]
+pub struct VguiComboScrollThumb;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SliderKey {
     Sensitivity,
@@ -139,6 +179,27 @@ pub struct VguiSelectableRow {
     pub index: usize,
 }
 
+/// Tags a ComboBox button node so the shared floating dropdown popup can anchor to it.
+#[derive(Component, Debug, Clone, Copy)]
+pub struct VguiComboBoxAnchor(pub TextFieldKey);
+
+/// Root marker for the floating ComboBox dropdown popup overlay.
+#[derive(Component, Debug, Clone, Copy)]
+pub struct VguiComboDropdownOverlay;
+
+/// Pre-allocated clickable row inside [`VguiComboDropdownOverlay`].
+#[derive(Component, Debug, Clone)]
+pub struct VguiComboDropdownItem {
+    pub row_idx: usize,
+    pub was_pressed: bool,
+}
+
+/// Label text inside a [`VguiComboDropdownItem`].
+#[derive(Component, Debug, Clone, Copy)]
+pub struct VguiComboDropdownItemLabel(pub usize);
+
+pub const MAX_COMBO_VISIBLE_ROWS: usize = 10;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SelectableRowKind {
     KeyBind,
@@ -157,7 +218,8 @@ pub(super) fn spawn_tab_strip(
         .spawn((
             Node {
                 flex_direction: FlexDirection::Row,
-                column_gap: Val::Px(2.0),
+                align_items: AlignItems::FlexEnd,
+                column_gap: Val::Px(1.0),
                 margin: UiRect::bottom(Val::Px(-1.0)),
                 ..default()
             },
@@ -174,14 +236,15 @@ pub(super) fn spawn_tab_strip(
                     Button,
                     Node {
                         padding: UiRect::axes(Val::Px(10.0), Val::Px(4.0)),
+                        margin: UiRect::top(Val::Px(2.0)),
                         justify_content: JustifyContent::Center,
                         align_items: AlignItems::Center,
                         ..default()
                     },
-                    BackgroundColor(c.win_bg),
+                    BackgroundColor(c.ctrl_bg),
                 ))
                 .with_children(|tab| {
-                    // Top, left, right bevels (bottom open to join PropertySheet)
+                    // Top, left, right bevels; bottom bright edge shown only on unselected tabs
                     tab.spawn((
                         BackgroundColor(c.bright),
                         Node {
@@ -189,6 +252,19 @@ pub(super) fn spawn_tab_strip(
                             left: Val::Px(0.0),
                             right: Val::Px(0.0),
                             top: Val::Px(0.0),
+                            height: Val::Px(1.0),
+                            ..default()
+                        },
+                        FocusPolicy::Pass,
+                    ));
+                    tab.spawn((
+                        VguiTabBottomBorder { group, index: idx },
+                        BackgroundColor(c.bright),
+                        Node {
+                            position_type: PositionType::Absolute,
+                            left: Val::Px(0.0),
+                            right: Val::Px(0.0),
+                            bottom: Val::Px(0.0),
                             height: Val::Px(1.0),
                             ..default()
                         },
@@ -219,11 +295,12 @@ pub(super) fn spawn_tab_strip(
                         FocusPolicy::Pass,
                     ));
                     tab.spawn((
+                        VguiTabLabel { group, index: idx },
                         Text::new(label),
                         TextFont {
                             font: font.clone(),
                             font_size: 12.0,
-                            font_smoothing: bevy::text::FontSmoothing::None,
+                            font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                         },
                         TextColor(c.text),
                     ));
@@ -271,21 +348,22 @@ pub(super) fn spawn_check_button(
                 spawn_vgui_bevel_borders(box_node, c.dark, c.bright);
                 box_node.spawn((
                     VguiCheckMark(key),
-                    Text::new(""),
-                    TextFont {
-                        font: font.clone(),
-                        font_size: 11.0,
-                        font_smoothing: bevy::text::FontSmoothing::None,
+                    ImageNode::default(),
+                    Node {
+                        width: Val::Px(10.0),
+                        height: Val::Px(10.0),
+                        ..default()
                     },
-                    TextColor(c.gold),
+                    Visibility::Hidden,
                 ));
             });
             row.spawn((
+                VguiCheckLabel(key),
                 Text::new(label),
                 TextFont {
                     font: font.clone(),
                     font_size: 12.0,
-                    font_smoothing: bevy::text::FontSmoothing::None,
+                    font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                 },
                 TextColor(c.text),
             ));
@@ -347,7 +425,7 @@ pub(super) fn spawn_radio_button(
                 TextFont {
                     font: font.clone(),
                     font_size: 12.0,
-                    font_smoothing: bevy::text::FontSmoothing::None,
+                    font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                 },
                 TextColor(c.text),
             ));
@@ -379,11 +457,11 @@ pub(super) fn spawn_text_entry_row(
                 TextFont {
                     font: font.clone(),
                     font_size: 12.0,
-                    font_smoothing: bevy::text::FontSmoothing::None,
+                    font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                 },
                 TextColor(c.text),
             ));
-            row.spawn((
+            let mut entry_cmd = row.spawn((
                 VguiTextEntry { key, editable },
                 Button,
                 Node {
@@ -391,22 +469,52 @@ pub(super) fn spawn_text_entry_row(
                     height: Val::Px(22.0),
                     padding: UiRect::horizontal(Val::Px(6.0)),
                     align_items: AlignItems::Center,
-                    overflow: Overflow::clip_x(),
                     ..default()
                 },
                 BackgroundColor(c.list_bg),
-            ))
-            .with_children(|entry| {
+            ));
+            if editable {
+                entry_cmd.insert(crate::VguiTextCursorZone);
+            }
+            entry_cmd.with_children(|entry| {
                 spawn_vgui_bevel_borders(entry, c.dark, c.bright);
+                entry.spawn((
+                    VguiTextSelectionHighlight(key),
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(6.0),
+                        top: Val::Px(3.0),
+                        width: Val::Px(0.0),
+                        height: Val::Px(16.0),
+                        ..default()
+                    },
+                    BackgroundColor(c.select_bg),
+                    Visibility::Hidden,
+                ));
                 entry.spawn((
                     VguiTextEntryLabel(key),
                     Text::new(""),
                     TextFont {
                         font: font.clone(),
                         font_size: 12.0,
-                        font_smoothing: bevy::text::FontSmoothing::None,
+                        font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                     },
                     TextColor(c.text),
+                    ZIndex(1),
+                ));
+                entry.spawn((
+                    VguiTextCaret(key),
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(6.0),
+                        top: Val::Px(3.0),
+                        width: Val::Px(1.0),
+                        height: Val::Px(16.0),
+                        ..default()
+                    },
+                    BackgroundColor(c.text),
+                    ZIndex(2),
+                    Visibility::Hidden,
                 ));
             });
         });
@@ -437,7 +545,7 @@ pub(super) fn spawn_combo_box_row(
                 TextFont {
                     font: font.clone(),
                     font_size: 12.0,
-                    font_smoothing: bevy::text::FontSmoothing::None,
+                    font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                 },
                 TextColor(c.text),
             ));
@@ -466,29 +574,25 @@ pub(super) fn spawn_combo_box_row(
                     TextFont {
                         font: font.clone(),
                         font_size: 12.0,
-                        font_smoothing: bevy::text::FontSmoothing::None,
+                        font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                     },
                     TextColor(c.text),
                 ));
                 combo
-                    .spawn((
-                        Node {
-                            width: Val::Px(18.0),
-                            height: Val::Px(20.0),
-                            justify_content: JustifyContent::Center,
-                            align_items: AlignItems::Center,
-                            ..default()
-                        },
-                        BackgroundColor(c.ctrl_bg),
-                    ))
+                    .spawn(Node {
+                        width: Val::Px(18.0),
+                        height: Val::Px(20.0),
+                        justify_content: JustifyContent::Center,
+                        align_items: AlignItems::Center,
+                        ..default()
+                    })
                     .with_children(|arrow| {
-                        spawn_vgui_bevel_borders(arrow, c.bright, c.dark);
                         arrow.spawn((
                             Text::new("▼"),
                             TextFont {
                                 font: font.clone(),
                                 font_size: 9.0,
-                                font_smoothing: bevy::text::FontSmoothing::None,
+                                font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                             },
                             TextColor(c.text),
                         ));
@@ -528,7 +632,7 @@ pub(super) fn spawn_slider_row(
                     TextFont {
                         font: font.clone(),
                         font_size: 12.0,
-                        font_smoothing: bevy::text::FontSmoothing::None,
+                        font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                     },
                     TextColor(c.text),
                 ));
@@ -538,7 +642,7 @@ pub(super) fn spawn_slider_row(
                     TextFont {
                         font: font.clone(),
                         font_size: 12.0,
-                        font_smoothing: bevy::text::FontSmoothing::None,
+                        font_smoothing: bevy::text::FontSmoothing::AntiAliased,
                     },
                     TextColor(c.gold),
                 ));

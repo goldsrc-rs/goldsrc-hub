@@ -10,11 +10,11 @@ pub use goldsrchub_hud::{
     CrosshairCvars, CrosshairSize, DeathNoticeEvent, HUD_ADDITIVE_SHADER_HANDLE,
     HudAdditiveMaterial, HudAudioEvent, HudBlinkAcct, HudBuyCategory, HudBuyMenuBridge,
     HudBuyRequestEvent, HudConnectionState, HudConsoleCloseBtnTag, HudConsoleCloseIconTag,
-    HudConsoleDownIconTag, HudConsoleResizeHandleTag, HudConsoleResizerIconTag,
-    HudConsoleSteamIconTag, HudConsoleSubmitBtnTag, HudConsoleTitleBarTag, HudConsoleUpIconTag,
-    HudConsoleWindowTag, HudCvarCommandQueue, HudDroppedWeapon, HudHostage, HudPlantedC4,
-    HudRoundResetEvent, HudSearchPaths, HudViewModel, HudWeaponSlotInfo, ItemPickupEvent, radar,
-    text_channels, view_model,
+    HudConsoleDownIconTag, HudConsoleInputBoxTag, HudConsoleResizeHandleTag,
+    HudConsoleResizerIconTag, HudConsoleSteamIconTag, HudConsoleSubmitBtnTag,
+    HudConsoleTitleBarTag, HudConsoleUpIconTag, HudConsoleWindowTag, HudCvarCommandQueue,
+    HudDroppedWeapon, HudHostage, HudPlantedC4, HudRoundResetEvent, HudSearchPaths, HudViewModel,
+    HudWeaponSlotInfo, ItemPickupEvent, radar, text_channels, view_model,
 };
 
 use crate::audio::{GameSearchPaths, GoldSrcAudioBank};

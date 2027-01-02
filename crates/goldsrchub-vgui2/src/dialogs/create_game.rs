@@ -95,7 +95,7 @@ pub(super) fn spawn_create_game_dialog(
                         |spec| match spec.field_name.as_str() {
                             "MapList" => ResControlBinding::ComboBox {
                                 key: TextFieldKey::ComboMapName,
-                                action: DialogButtonAction::NextMap,
+                                action: DialogButtonAction::ToggleCombo(TextFieldKey::ComboMapName),
                             },
                             "EnableBotsCheck" => ResControlBinding::CheckButton {
                                 key: CheckStateKey::CreateEnableBots,
@@ -242,6 +242,7 @@ pub(super) fn spawn_create_game_dialog(
             flex_direction: FlexDirection::Row,
             justify_content: JustifyContent::FlexEnd,
             column_gap: Val::Px(6.0),
+            margin: UiRect::new(Val::Px(0.0), Val::Px(0.0), Val::Px(6.0), Val::Px(2.0)),
             ..default()
         })
         .with_children(|row| {
